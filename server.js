@@ -91,7 +91,13 @@ async function handleReply(req, res) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 300,
+        max_tokens: 500,
+        // Haiku 5.5 does invisible "thinking" by default, and those tokens count
+        // against max_tokens -- on a long prompt (this app's prompts grow every
+        // turn as the transcript builds up) it can burn the whole budget thinking
+        // and never produce the actual reply. This app needs short roleplay
+        // lines, not multi-step reasoning, so thinking is switched off entirely.
+        thinking: { type: 'disabled' },
         messages: [{ role: 'user', content: prompt }]
       })
     });
