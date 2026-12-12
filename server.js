@@ -79,6 +79,8 @@ async function handleReply(req, res) {
     return sendJson(res, 500, { error: 'Server is missing ANTHROPIC_API_KEY -- set it in your environment and restart the server' });
   }
 
+  console.log('[reply] incoming prompt, ' + prompt.length + ' chars');
+
   try {
     const upstream = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -96,15 +98,27 @@ async function handleReply(req, res) {
 
     if (!upstream.ok) {
       const errBody = await upstream.text();
-      console.error('Anthropic API error', upstream.status, errBody);
+      console.error('[reply] Anthropic API error', upstream.status, errBody);
       return sendJson(res, 502, { error: 'Upstream API error (status ' + upstream.status + ')' });
     }
 
     const data = await upstream.json();
-    const text = (data.content && data.content[0] && data.content[0].text) || '';
+    // Don't assume the first content block is text -- a model can return other
+    // block types (e.g. thinking) ahead of the actual reply. Find the first
+    // text block instead of blindly indexing [0].
+    const blocks = Array.isArray(data.content) ? data.content : [];
+    const textBlock = blocks.find((b) => b && b.type === 'text' && typeof b.text === 'string');
+    const text = textBlock ? textBlock.text : '';
+
+    if (!text) {
+      console.warn('[reply] no text block in Anthropic response. stop_reason=' + data.stop_reason + ' blocks=' + JSON.stringify(blocks).slice(0, 500));
+    } else {
+      console.log('[reply] ok, ' + text.length + ' chars: ' + text.slice(0, 120).replace(/\n/g, ' \\n '));
+    }
+
     sendJson(res, 200, { text });
   } catch (err) {
-    console.error('Reply proxy failed:', err);
+    console.error('[reply] proxy failed:', err && err.stack ? err.stack : err);
     sendJson(res, 500, { error: 'Server error reaching the AI provider' });
   }
 }
