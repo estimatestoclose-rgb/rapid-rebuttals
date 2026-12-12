@@ -1,0 +1,14 @@
+{
+  "name": "rapid-rebuttals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Canvassing objection-handling practice tool -- standalone web version.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {}
+}
