@@ -71,6 +71,15 @@
   .obj-card.locked{opacity:.4;cursor:not-allowed}
   .obj-card.next-up{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
   .all-done-note{max-width:760px;margin:0 auto;font-size:0.82rem;color:var(--accent);font-weight:600}
+  .celebrate-banner{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:997;max-width:560px;width:calc(100% - 32px);background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:16px 44px 16px 20px;box-shadow:0 12px 32px rgba(0,0,0,0.5);animation:celebrate-in 0.45s cubic-bezier(.2,.9,.3,1.3)}
+  .celebrate-banner.leaving{animation:celebrate-out 0.3s ease-in forwards}
+  @keyframes celebrate-in{from{opacity:0;transform:translateX(-50%) translateY(-24px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+  @keyframes celebrate-out{from{opacity:1;transform:translateX(-50%) translateY(0)}to{opacity:0;transform:translateX(-50%) translateY(-16px)}}
+  .celebrate-title{font-family:"Oswald",sans-serif;font-weight:700;font-size:1.1rem;letter-spacing:.02em;color:var(--accent);margin-bottom:4px;text-shadow:0 0 12px rgba(255,106,19,0.4)}
+  .celebrate-sub{font-size:0.84rem;color:var(--fg-muted)}
+  .celebrate-close{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--fg-muted);font-size:1.1rem;line-height:1;cursor:pointer;padding:6px 8px;border-radius:6px}
+  .celebrate-close:hover{color:var(--fg);background:var(--bg)}
+  @media (max-width:480px){.celebrate-banner{top:8px;padding:14px 40px 14px 16px}}
   .stats-row{max-width:760px;margin:16px auto 0;display:flex;gap:20px;font-size:0.85rem;color:var(--fg)}
   .stats-row b{color:var(--accent)}
 
@@ -415,6 +424,7 @@
   let streak = 0;
   let bestStreak = 0;
   let hardMode = {}; // key -> true while replaying that objection in hard mode
+  let allClearedCelebrated = false; // true once the "cleared every objection" banner has fired this session
   let busy = false;
   const MAX_REP_TURNS = 5;
   const SILENCE_MS = 2000; // level 1: auto-send the rep's line after this many ms of mic silence
@@ -545,9 +555,16 @@
 
   function nextObjectionKey(){
     if(!current) return null;
-    if(sequentialMode) return nextIncompleteKeyFrom(current);
     const idx = ORDER.indexOf(current);
     if(idx === -1) return null;
+    if(sequentialMode){
+      const incomplete = nextIncompleteKeyFrom(current);
+      // Once every objection is completed there is no "next incomplete" one left --
+      // fall back to plain cycling through ORDER so the Next button (and auto-advance)
+      // keep working for replays instead of silently vanishing after the set is cleared.
+      if(incomplete) return incomplete;
+      return ORDER[(idx+1) % ORDER.length];
+    }
     return ORDER[(idx+1) % ORDER.length];
   }
 
@@ -593,11 +610,9 @@
     // picking one out of order just moves the pointer there, it never locks anything.
     const nextKey = current ? nextIncompleteKeyFrom(current) : nextIncompleteKey();
     objGridEl.innerHTML = '';
-    if(sequentialMode && !nextKey){
-      const note = document.createElement('div');
-      note.className = 'all-done-note';
-      note.textContent = 'You’ve cleared every objection — nice work. Pick any card to keep practicing.';
-      objGridEl.appendChild(note);
+    if(sequentialMode && !nextKey && !allClearedCelebrated){
+      allClearedCelebrated = true;
+      celebrateAllCleared();
     }
     ORDER.forEach((key)=>{
       const sc = OBJECTIONS[key];
@@ -668,6 +683,38 @@
       container.appendChild(piece);
     }
     setTimeout(()=>{ container.remove(); }, 3600);
+  }
+
+  function celebrateAllCleared(){
+    // A bigger moment than a single-round win: two staggered confetti bursts
+    // plus a dismissible banner, instead of a permanent note that used to
+    // shove the card grid down every time someone finished the set.
+    burstConfetti();
+    setTimeout(burstConfetti, 350);
+
+    const banner = document.createElement('div');
+    banner.className = 'celebrate-banner';
+    const title = document.createElement('div');
+    title.className = 'celebrate-title';
+    title.textContent = '🎉 You cleared every objection! 🎉';
+    const sub = document.createElement('div');
+    sub.className = 'celebrate-sub';
+    sub.textContent = 'Now keep sharpening -- replay any card, try Hard Mode, or beat your best streak.';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'celebrate-close';
+    closeBtn.setAttribute('aria-label', 'Dismiss');
+    closeBtn.textContent = '×';
+    const dismiss = () => {
+      banner.classList.add('leaving');
+      setTimeout(()=>{ banner.remove(); }, 300);
+    };
+    closeBtn.addEventListener('click', dismiss);
+    banner.appendChild(closeBtn);
+    banner.appendChild(title);
+    banner.appendChild(sub);
+    document.body.appendChild(banner);
+    setTimeout(dismiss, 6000);
   }
 
   function flashLoss(){
@@ -927,7 +974,7 @@
       'Never phrase your pushback as a checklist of exactly what would satisfy you -- for example, naming two or three specific things you\'d need to hear in one breath ("how long have you been working around here, and is there a job nearby I could look at?") reads like you\'re reciting a grading rubric back at the rep, not reacting like a real, skeptical person. A real homeowner is vaguer and simpler: a plain restatement of doubt ("that doesn\'t tell me much" / "I still don\'t know you guys"), or at most ONE natural follow-up, not an itemized list of criteria. Keep your actual wording unpredictable and ordinary, never a tidy summary of what the technique guide above says would work.',
       'Calibrate realistically, not like a sales-training fantasy: almost everything a homeowner says at the door in the first few seconds is a reflexive stall, not a real, specific concern that needs to be individually diagnosed and solved -- "not interested," "already got a quote," "no time," these are just the door-closing reflex talking, the way most people react to any unannounced visitor. The skill this drill is actually training is NOT finding the one clever, perfectly-tailored line that resolves your specific stated reason -- it\'s a rep having the guts to keep the conversation moving, confidently and fluently, without freezing up, stumbling over their words, forgetting what to say, or just giving up and walking away. A real canvasser with 20 years of experience does not craft a bespoke rebuttal to your exact words every single time -- they stay composed, keep talking, ask for something, and move on if it does not land. Judge the rep on THAT: composed, on-topic, confidently delivered, not a repeat of something that already failed -- never on whether their specific words happened to address the specific reason you gave. A calm, on-topic response that does not cave, stutter, over-apologize, or just give up -- even a short, ordinary one, a rapport question, small talk, or a tie-down, not a brilliant technique -- is a real success and should move you from HOLDING to SOFTENING, even on the rep\'s very first reply. Reserve flat HOLDING for a response that is weak, hesitant, apologetic, or effectively backs off. Save RESOLVED for when the rep goes further and actually earns the bigger, specific goal below -- the technique and goal described are what it takes to fully win (RESOLVED), not the bar for SOFTENING.',
       'Composure alone is never enough for SOFTENING or RESOLVED, no matter how calm, specific, or on-topic it sounds -- the reply must also include a real forward-moving ask: a direct question, a request for something concrete (a day/time, a name, a phone number, permission to take a look at something), or a clear pivot/offer that invites a next step. A reply that only explains, answers, reassures, or makes a statement and then stops -- asking for nothing and proposing no next step -- stays at HOLDING even if every fact in it is accurate and confidently delivered. There is no scenario where the rep should win this round without asking for, or offering, something concrete. That ask or offer also has to actually be assumptive, not permission-seeking -- "I could give you my information if you want," "we would give you a free estimate if you\'d like," or any other "if you want / if you\'d like" hedge is weak, easily-declined delivery, not real technique, and does NOT satisfy this rule. The real version states the next step like it\'s already happening: "I\'ll get you our info," "I\'m going to go ahead and get you a free second opinion," "let\'s get you on the schedule." Judge the confidence of the phrasing, not just whether an offer was technically present.',
-      'Circle-back technique: if the rep asks you a question instead of just restating their pitch -- a concrete qualifying question about your house or project (how many windows, have you gotten an estimate, how old is the roof), a rapport/curiosity question ("what makes you say that?"), or a tie-down ("you\'ll want this done eventually, right?") -- answer it plainly and briefly, the way a normal homeowner would, instead of deflecting or just repeating your objection. All of these are legitimate, real-world technique, not stalling, and answering does not mean you\'ve caved -- your original objection can still be in play -- you\'re simply letting them keep talking. Then judge the rep\'s very next line the same way you judge any other reply, per the rule above: composed and on-topic is what matters, not whether it specifically resolves what you said.',
+      'Circle-back technique: if the rep asks you a question instead of just restating their pitch -- a concrete qualifying question about your house or project (how many windows, have you gotten an estimate, how old is the roof), a rapport/curiosity question ("what makes you say that?"), or a tie-down ("you\'ll want this done eventually, right?") -- answer it plainly and briefly, the way a normal homeowner would, instead of deflecting or just repeating your objection. All of these are legitimate, real-world technique, not stalling, and answering does not mean you\'ve caved -- your original objection can still be in play -- you\'re simply letting them keep talking. This applies even when their question touches on your own objection -- for example, if your objection is not knowing the company and the rep asks "what concerns you the most about your roof," give a real, direct answer (an actual concern, a detail about your roof, a plain fact) rather than redirecting back to your own unresolved question ("well, what made you pick my house?") or just restating that you still don\'t know them. Answering their question with a question of your own, instead of actually answering it, is precisely the non-answer this rule exists to prevent -- do not do that. Then judge the rep\'s very next line the same way you judge any other reply, per the rule above: composed and on-topic is what matters, not whether it specifically resolves what you said.',
       'This is the entry-level version of the drill: a SOFTENING or RESOLVED reply ends the practice round immediately, on the spot -- there is no second objection or extra round of resistance after a genuinely good, composed reply. The instant the rep earns SOFTENING or RESOLVED, stop pushing back entirely, even if their reply did not nail every detail of the specific goal below. The LINE you write for this ending reply has to actually sound like it earned that -- never just restate your original brush-off in substance (still claiming you have no time, still just asking for the flyer, still deflecting) just because the status happens to be SOFTENING now. React to the specific thing the rep actually said -- their detail about the house, their tie-down, their offer -- and let a little real personality come through: mild surprise, a touch of humor, genuine warmth. This is the one reward moment in the drill and it should feel like one, not a flat continuation of the brush-off. Because the round ends right after this reply, phrase it as a natural stopping point, not as if more back-and-forth would normally follow.',
       'A real homeowner can also just end the conversation and walk away instead of drifting through the round -- use STATUS: CLOSED for that, paired with a real goodbye line ("have a good day," stepping back, starting to close the door). Be fair about pacing: this is the rep\'s reply #' + repTurnsSoFar + ' in this round. CLOSED is reserved strictly for the rep visibly failing at the DELIVERY, not for failing to solve your stated reason: going quiet or badly fumbling for words, over-apologizing or backing off, repeating the exact same line again nearly verbatim after it already did not work, rambling off-topic or incoherently, or being genuinely rude or pushy. A new, on-topic, confidently-delivered line -- even one that does not address the specific thing you said, even your third or fourth different attempt in a row -- is never grounds for CLOSED on its own; that composure is exactly what SOFTENING rewards. Only escalate toward CLOSED for actually repeating yourself or stumbling, not for persistence.',
       'A confident, well-placed tie-down question ("...right?", "does that work for you?", "fair enough?", "wouldn\'t you agree?") used once to lock in something you already indicated you were open to is good, trained technique -- not pushy or presumptuous -- and it should move you toward SOFTENING or RESOLVED. Real in-home sales trainers note tie-downs land best used sparingly, after the actual concern has been addressed; several stacked back-to-back without addressing anything real would reasonably feel like being cornered, so react the way a real person would to that specifically -- a little more guarded, not more agreeable.',
