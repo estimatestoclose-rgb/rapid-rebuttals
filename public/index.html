@@ -1751,6 +1751,34 @@
         } catch(repeatRetryErr){ /* if the retry call fails or still repeats, just keep the original reply */ }
       }
 
+      // Found live, confirmed LOSS: a semantically-but-not-lexically identical repeat of her own recent
+      // point still burns the whole turn budget even though isNearRepeat (above) doesn't catch it --
+      // "six works for me, but he'd need to be here too, since this is really something we'd decide
+      // together" then "six works for me, but he'd need to be here too, like I said" are different enough
+      // wording that neither is a substring of the other, so three turns running of the same real stance
+      // slipped past the lexical check and the round ran out of turns. Same "regex can't keep up with
+      // paraphrasing" problem as Bug D and the LOCKED/STALL check above -- a semantic check, scoped only
+      // to turns the lexical check didn't already catch (so it never double-fires), generalizes past the
+      // exact wording instead of chasing one more phrasing.
+      if(lastHomeownerLine && parsed.line && !isNearRepeat(parsed.line, lastHomeownerLine)){
+        try{
+          const semRepeatCheckPrompt = 'A homeowner in a door-to-door sales roleplay just said this on her PREVIOUS turn: "' + lastHomeownerLine + '"\n\nShe is about to say this on her NEXT turn: "' + parsed.line + '"\n\nIgnoring exact wording, is the next line making substantively the SAME point or demand as the previous line -- no real new information, no actual movement toward a decision, just the same stance restated -- or does it genuinely move the conversation forward (a real new concern, a clearer commitment, an actual answer to something new)? Answer with exactly one word: SAME or ADVANCING.';
+          const semRepeatCheckResult = await sample(semRepeatCheckPrompt, {modelTier:'default', cache:false});
+          const semRepeatCheckText = ((semRepeatCheckResult && semRepeatCheckResult.text) || '').trim().toUpperCase();
+          if(semRepeatCheckText.indexOf('SAME') !== -1){
+            const semRepeatCorrectivePrompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") makes substantively the same point as your own previous line ("' + lastHomeownerLine + '"), just reworded -- no real new information, no actual movement. A real person does not keep restating the identical stance in slightly different words turn after turn. The rep\'s most recent line was: "' + text + '" -- actually move the conversation forward: if you were already leaning toward agreeing, confirm it without a hedge now; if you are still not sold, raise a genuinely different, more specific concern, or give a real answer to something new. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+            try{
+              const semRepeatRetryResult = await sample(semRepeatCorrectivePrompt, {modelTier:'default', cache:false});
+              const semRepeatRetryParsed = parseReply(semRepeatRetryResult && semRepeatRetryResult.text);
+              if(semRepeatRetryParsed && semRepeatRetryParsed.line){
+                result = semRepeatRetryResult; parsed = semRepeatRetryParsed;
+              }
+            } catch(semRepeatRetryErr){ /* if the retry call fails, just keep the original reply */ }
+          }
+        } catch(semRepeatCheckErr){ /* if the check call fails, just keep the original reply */ }
+      }
+
       // Found live: once she's already given her name earlier in the round, the model sometimes keeps
       // tacking the identical self-introduction back onto a LATER line too ("Diane's the name by the
       // way") even though nobody asked again -- a real person does not keep reintroducing themselves.
