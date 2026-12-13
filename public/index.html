@@ -1583,16 +1583,18 @@
       awardPointEvents(detectHomeownerPoints(parsed.line));
       if(parsed.status){ scenarioStatus[key] = parsed.status; }
       // Code-level backstop on the win condition: a SOFTENING/RESOLVED call from the model only
-      // actually sticks if a real day/time, or at least a phone number, has shown up somewhere in
-      // the conversation so far. The model has repeatedly handed out an immediate win on composure
-      // alone with no lead at all captured -- this downgrades that back to HOLDING instead of ending
-      // the round on nothing.
+      // actually sticks if a real, declarative day/time has actually been named. Per Martin, explicit:
+      // the ONLY thing that wins this is setting an appointment -- a phone number alone is never
+      // enough, no matter how good a fallback it is. The prompt's own leadGoal rule already said this
+      // ("a phone number... on its own while the day/time stays unset... is not yet the win"), but this
+      // code-level gate was letting a phone number alone satisfy it anyway -- that was always a bug
+      // against the prompt's own stated intent, not a deliberate allowance. A phone number is still
+      // tracked and credited as good technique elsewhere (the point-scoring system), it just can never
+      // be what actually seals SOFTENING or RESOLVED on its own.
       if(scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved'){
         const priorHomeownerDeclared = transcripts[key].filter(function(m){ return m.speaker==='homeowner'; }).slice(0,-1).some(function(m){ return declarativeDaytime(m.text); });
         const thisLineDeclared = declarativeDaytime(parsed.line);
-        const wholeConvoSoFar = transcripts[key].map(m=>m.text).join(' \n ');
-        const hasPhoneEvidence = PHONE_NUMBER_RE.test(wholeConvoSoFar);
-        const hasRealLeadEvidence = hasPhoneEvidence || priorHomeownerDeclared || thisLineDeclared;
+        const hasRealLeadEvidence = priorHomeownerDeclared || thisLineDeclared;
         if(!hasRealLeadEvidence){ scenarioStatus[key] = 'holding'; }
         // A hedge word ("I guess," "maybe," "could work") attached to the day/time in THIS exact line
         // means she hasn't really committed yet, even though a time is technically in the sentence --
