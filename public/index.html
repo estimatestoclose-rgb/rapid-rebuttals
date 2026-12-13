@@ -511,6 +511,15 @@
   // of plain composure alone, with no lead of any kind captured, directly against the leadGoal rule\'s
   // own explicit instruction not to do that.
   const DAYTIME_MENTION_RE = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\btoday\b|\btonight\b|\btomorrow\b|\bthis (morning|afternoon|evening|weekend)\b|\bnext week\b|\b(morning|afternoon|evening|noon)\b|\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\bo'?clock\b/i;
+  // Found live: "I'm not making any decisions on money today" was read as her DECLARING "today" as a
+  // real appointment day, purely because the word "today" appears in the sentence -- with no regard for
+  // the "not ... today" negation right next to it. That false "declared day/time" then let the
+  // flip-flop-upgrade check force a round to a win later on, with no real appointment ever agreed to.
+  // Strips a day/time mention out of a line BEFORE declarativeDaytime checks it, whenever that mention
+  // sits inside a negation ("not deciding today," "won't be free tomorrow," "can't do today") -- a real,
+  // un-negated day/time elsewhere in the same line (e.g. "I can't do today, but tomorrow's fine") still
+  // counts normally, only the negated mention itself is removed.
+  const NEGATED_DAYTIME_RE = /\b(not|no|never|won'?t|can'?t|don'?t|doesn'?t|isn'?t|wouldn'?t|couldn'?t|shouldn'?t)\b[^.!?,]{0,40}\b(today|tonight|tomorrow|this (morning|afternoon|evening|weekend)|next week|(mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi;
   // Soft, non-committal hedging around an otherwise-real day/time -- "mornings, I guess," "maybe
   // tomorrow" -- signals she hasn't actually committed yet, even though a day/time is technically in
   // the sentence. Used to stop a hedged line from sealing the round on its own, AND to decide whether
@@ -547,7 +556,16 @@
   // it requires asking what's good/convenient FOR the rep (or the explicit "thinking"/"set up" phrasings
   // already named in the prompt), so it does NOT catch a legitimate question about the company's own
   // hours ("what days are you guys out here this week?"), which is a real, allowed clarifying question.
-  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b/i;
+  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b|\b(is there|what'?s)\s+a\s+(day|time)\b[^.!?]{0,50}\bcome\s+(back|out)\b|\bwhat\s+(day|time)\b[^.!?]{0,40}\b(could|can|would)\b[^.!?]{0,30}\bcome\s+(out|back)\b|\bneed(s)?\s+to\s+be\s+home\b[^.!?]{0,30}\bfor\s+you\s+to\s+come\s+back\b/i;
+  // Explicit prompt rule 1368 already bans the "I'll call you"/"I'll let you know"/"give me your card
+  // and I'll reach out" family of stalls from ever ending a round, but had no code-level backstop at
+  // all. This catches that whole family: her taking the rep's contact info (or just promising) to
+  // follow up on her own time, instead of a finished commitment made during this conversation.
+  const STALL_DEFER_RE = /\bi'?ll (call|text) you\b|\bi'?ll (reach out|get back to you|let you know)\b|\btext you once i know\b|\bcall you once i (know|decide|figure)\b|\bthink (it over|about it)\b[^.!?]{0,40}\b(get back to you|let you know|call you|text you)\b|\bgive me your (number|card)\b[^.!?]{0,20}\bi'?ll (call|reach out|let you know)\b|\bi'?ll keep (it|that|you) in mind\b/i;
+  // Narrow, cheap gate for the Bug-D semantic non-answer check below: only when the rep's own line
+  // actually contains some form of concrete, checkable proof is it worth paying for an extra model
+  // call to judge whether the reply engaged with it.
+  const REP_CONCRETE_PROOF_RE = /\b(my|the) (license|licence)\b|\blicense\s*(number|#|no\.?)\b|\bbadge\s*(number|#)?\b|\bmy (name is|name'?s)\b|\bi'?m\s+\w+\s+(with|from)\b|\bsupervisor'?s?\s+(number|name|contact)\b|\bmanager'?s?\s+(number|name|contact)\b|\byou can call\b|\bcall (my|the) (office|manager|supervisor)\b|\b(did|redid|replaced)\s+(the|your neighbor|a)\b[^.!?]{0,30}\b(roof|windows|siding|gutters)\b|\bi'?ve been (doing|working)\b[^.!?]{0,20}\byears\b/i;
   // The rep naming their own dollar quote at the door is supposed to be an automatic, instant loss --
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
@@ -593,7 +611,8 @@
     if(!line) return false;
     const sentences = line.split(/(?<=[.?!])\s+/);
     const statementPart = sentences.filter(function(s){ return !/\?\s*$/.test(s.trim()); }).join(' ');
-    return DAYTIME_MENTION_RE.test(statementPart);
+    const scrubbed = statementPart.replace(NEGATED_DAYTIME_RE, ' ');
+    return DAYTIME_MENTION_RE.test(scrubbed);
   }
 
   // Used to catch the homeowner model repeating her own prior line almost verbatim -- an explicit,
@@ -1591,6 +1610,36 @@
         } catch(clockTimeRetryErr){ /* if the retry call fails or still invents one, just keep the original reply */ }
       }
 
+      // Found live, flagged as the highest-priority bug from a full sweep: once the rep answers a
+      // doubt with real, specific, concrete detail -- a name, a license number, a badge, a supervisor's
+      // contact info, a specific nearby job -- the model frequently does not register it: it either
+      // repeats the same doubt reworded (dodging the exact-repeat check and the enumerated per-topic
+      // regexes below) or invents a brand-new stalling angle instead, burning the whole turn budget.
+      // This was confirmed live to cause multiple outright losses. It is too varied to catch with more
+      // enumerated phrase regexes -- that approach was already tried for the identity-doubt case below
+      // and still got slipped past. Instead this is a narrowly-gated semantic check: only fires when the
+      // rep's CURRENT line actually contains some form of concrete proof (checked by regex, cheap), and
+      // when it does, asks the model directly whether the planned reply actually engages with that
+      // specific proof, rather than trying to enumerate every way of ignoring it.
+      if(REP_CONCRETE_PROOF_RE.test(text) && parsed.line){
+        try{
+          const nonAnswerCheckPrompt = 'The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.';
+          const checkResult = await sample(nonAnswerCheckPrompt, {modelTier:'default', cache:false});
+          const checkText = ((checkResult && checkResult.text) || '').trim().toUpperCase();
+          if(checkText.indexOf('IGNORED') !== -1){
+            const nonAnswerCorrectivePrompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: the rep just gave you a specific, concrete piece of proof or detail ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually engage with it -- it ignores it, restates an old doubt without reference to it, or raises a brand new unrelated concern instead. Rewrite the reply so it actually acknowledges that specific detail the rep just gave you, even briefly and even while you can still stay appropriately skeptical overall -- do not pretend it was never said. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+            try{
+              const nonAnswerRetryResult = await sample(nonAnswerCorrectivePrompt, {modelTier:'default', cache:false});
+              const nonAnswerRetryParsed = parseReply(nonAnswerRetryResult && nonAnswerRetryResult.text);
+              if(nonAnswerRetryParsed && nonAnswerRetryParsed.line){
+                result = nonAnswerRetryResult; parsed = nonAnswerRetryParsed;
+              }
+            } catch(nonAnswerRetryErr){ /* if the retry call fails, just keep the original reply */ }
+          }
+        } catch(checkErr){ /* if the semantic check call fails for any reason, just keep the original reply */ }
+      }
+
       // Found live: she re-raised the exact same underlying doubt ("I don't know who you guys are")
       // four separate times across one round, each phrased just differently enough to dodge the
       // exact-repeat check further below -- it took the entire turn budget to resolve. If she's already
@@ -1724,6 +1773,13 @@
         else if(HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
         }
+        // Explicit backstop for prompt rule 1368: "I'll call you," "I'll let you know," "give me your
+        // card and I'll reach out" are all a friendly-sounding stall, never a real win, no matter how
+        // much day/time detail is also in the same line -- the follow-up burden has to go to the rep,
+        // not back onto her.
+        else if(STALL_DEFER_RE.test(parsed.line)){
+          scenarioStatus[key] = 'holding';
+        }
       }
       // Other direction too: if SHE already named a day/time earlier in this round and the rep's
       // current line is clearly trying to confirm/lock that same kind of slot, don't let a sudden
@@ -1736,7 +1792,7 @@
       // to anything today" got NON_COMMIT_RE-downgraded and STILL got re-promoted, because her only
       // qualifying earlier line was itself hedged ("tomorrow's fine, I guess") -- a hedged "commitment"
       // was never real lead evidence in the first place, so it must not count here either.
-      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !(NON_COMMIT_RE.test(parsed.line) && !JOB_CONTINGENCY_RE.test(parsed.line)) && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
+      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !(NON_COMMIT_RE.test(parsed.line) && !JOB_CONTINGENCY_RE.test(parsed.line)) && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line) && !STALL_DEFER_RE.test(parsed.line)){
         // Only a REAL, declarative day/time she stated earlier counts here -- not one that only ever
         // showed up inside a question she asked back ("what evening are you thinking?"), and not one
         // that was itself hedged at the time she said it.
