@@ -14,17 +14,29 @@
     --bg:#0b0b0a; --surface:#18160f; --border:#3a3222; --fg:#f5f1e6; --fg-muted:#b3a98f;
     --accent:#ff6a13; --accent-fg:#0b0b0a; --rep-bubble:#ff6a13; --rep-fg:#0b0b0a;
     --homeowner-bubble:#201d16; --homeowner-fg:#f5f1e6; --chip:#241f16; --danger:#e23d1f;
+    --camo-bg:#1a170f; --camo-1:#4b4a35; --camo-2:#2a261c; --camo-3:#6b6349;
     color-scheme: dark;
+  }
+  /* Product theme: Roofing is the default look (camo/orange) and is unchanged.
+     Gutters & Guards recolors into lighter greens; Windows recolors into blues.
+     The camo-strip pattern itself stays as a design motif across all three, just recolored. */
+  :root[data-product="gutters"]{
+    --accent:#4fb86b; --accent-fg:#0b0b0a; --rep-bubble:#4fb86b; --rep-fg:#0b0b0a;
+    --camo-bg:#13190f; --camo-1:#4f7a4a; --camo-2:#223321; --camo-3:#7bab6a;
+  }
+  :root[data-product="windows"]{
+    --accent:#3d8bff; --accent-fg:#ffffff; --rep-bubble:#3d8bff; --rep-fg:#ffffff;
+    --camo-bg:#10151d; --camo-1:#4a6a94; --camo-2:#20283a; --camo-3:#7fa8d6;
   }
   .camo-strip{
     height:10px; flex:0 0 auto;
-    background-color:#1a170f;
+    background-color:var(--camo-bg);
     background-image:
-      radial-gradient(circle at 8% 50%, #4b4a35 0 13px, transparent 14px),
-      radial-gradient(circle at 28% 15%, #2a261c 0 16px, transparent 17px),
-      radial-gradient(circle at 48% 65%, #6b6349 0 11px, transparent 12px),
-      radial-gradient(circle at 68% 25%, #2a261c 0 15px, transparent 16px),
-      radial-gradient(circle at 88% 55%, #4b4a35 0 13px, transparent 14px);
+      radial-gradient(circle at 8% 50%, var(--camo-1) 0 13px, transparent 14px),
+      radial-gradient(circle at 28% 15%, var(--camo-2) 0 16px, transparent 17px),
+      radial-gradient(circle at 48% 65%, var(--camo-3) 0 11px, transparent 12px),
+      radial-gradient(circle at 68% 25%, var(--camo-2) 0 15px, transparent 16px),
+      radial-gradient(circle at 88% 55%, var(--camo-1) 0 13px, transparent 14px);
     background-size:140px 20px; background-repeat:repeat-x;
   }
   *{box-sizing:border-box}
@@ -151,6 +163,15 @@
   .left-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
   .voice-toggle{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:0 0 auto}
   .voice-toggle.voice-on{border-color:var(--accent);color:var(--accent)}
+
+  .product-row{max-width:760px;margin:14px auto 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .product-label{font-size:0.78rem;color:var(--fg-muted)}
+  .product-btn{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);color:var(--fg-muted);font-size:0.78rem;font-weight:600;padding:7px 12px;border-radius:999px;cursor:pointer;font-family:"Barlow",sans-serif}
+  .product-btn svg{width:15px;height:15px;flex:0 0 auto}
+  .product-btn.active{border-color:var(--accent);color:var(--fg);background:color-mix(in srgb, var(--accent) 16%, var(--surface))}
+  .product-badge{display:none;align-items:center;gap:6px;font-size:0.76rem;color:var(--accent);font-weight:700;margin:2px 0 0;letter-spacing:.02em;text-transform:uppercase}
+  .product-badge.shown{display:inline-flex}
+  .product-badge svg{width:16px;height:16px}
 </style>
 </head>
 <body>
@@ -158,6 +179,7 @@
   <div class="header-inner">
     <h1>The Canvassing Objection Drill</h1>
     <p class="subtitle">Pick a door objection below and practice your response.</p>
+    <div class="product-badge" id="productBadge"></div>
     <button class="back-link" id="backBtn" type="button" hidden>&larr; All objections</button>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
@@ -170,6 +192,12 @@
 
 <main class="gutter">
   <div id="homeScreen">
+    <div class="product-row">
+      <span class="product-label">Selling today (optional -- adds realistic project details):</span>
+      <button class="product-btn" id="productBtnWindows" type="button" data-product="windows"></button>
+      <button class="product-btn" id="productBtnGutters" type="button" data-product="gutters"></button>
+      <button class="product-btn" id="productBtnRoofing" type="button" data-product="roofing"></button>
+    </div>
     <div class="stats-row" id="statsRow"></div>
     <div class="mode-row rapid-row">
       <span class="rapid-label">Rapid Fire</span>
@@ -272,9 +300,65 @@
       persona:"You are a homeowner who has noticed this company's reps in the neighborhood repeatedly and is asking about it -- more curious or mildly skeptical than angry. You soften if the canvasser answers honestly and confidently (for example, they're doing jobs on the street, running a route, or following up with specific homes) without getting defensive or acting like the question is an attack, and then pivots back to why they're at this specific door today. You stay guarded if the canvasser acts cagey, annoyed, or dismissive about the question, or never connects it back to anything relevant to your own house. Stay in character, one to two sentences only.",
       technique:"Don't get defensive about being seen around -- it's a sign of a real local presence, not a weakness. Answer honestly and confidently (a current job on the street, a route, a follow-up list) and pivot straight back to why you're at this door specifically today.",
       resolutionGoal:"the homeowner accepts the explanation and re-engages with why the rep is at their door today, instead of treating the repeated presence as a reason to shut the conversation down."
+    },
+    cant_afford_it: {
+      key:"cant_afford_it", name:"Can't Afford It Right Now", voice:"buttery", leadGoal:true,
+      objectionLine:"Honestly, I know I need it, but I can't afford it right now.",
+      brief:"A real budget worry, not a brush-off. The fix is separating the free look from the buying decision, never pushing financing before they're ready.",
+      persona:"You are a homeowner who genuinely knows this work needs to get done but is worried about the cost, and is being upfront about that rather than using it as a brush-off. This is a real concern, not a reflexive stall. You soften if the canvasser acknowledges the money concern as real and legitimate -- without brushing past it, without guilt-tripping you about needing the work, and without just insisting it's affordable -- and then draws a clear line between getting a free, no-obligation estimate (which costs you nothing and commits you to nothing) and actually deciding to buy or finance anything today. You soften further if they mention that financing or payment options exist, without pressuring you to pick one or decide anything about money right now, and then ask for a specific day/time to come back and give you the free number. You stay guarded if the canvasser pushes you to commit to financing or a purchase decision on the spot, treats the free estimate as if it were the same thing as buying, guilt-trips you about needing the work, or just repeats that it's affordable without ever actually addressing that you said you're worried about the cost. Stay in character, one to two sentences only.",
+      technique:"Acknowledge the budget concern as real, not something to argue away. Separate the free, no-obligation estimate from the actual purchase or financing decision -- finding out the real number costs nothing and commits to nothing. Mention financing or payment plan options exist without pressuring a decision on them right now. Lock a specific day/time for the free estimate.",
+      resolutionGoal:"the homeowner agrees to a free, no-obligation estimate at a specific day/time, understanding clearly that doing so does not commit them to buying or financing anything yet."
     }
   };
-  const ORDER = ["already_got_quote","no_time","spouse_not_home","price_at_door","leave_your_card","never_heard_of_you","seen_you_around","not_interested"];
+  const ORDER = ["cant_afford_it","already_got_quote","no_time","spouse_not_home","price_at_door","leave_your_card","never_heard_of_you","seen_you_around","not_interested"];
+
+  // Optional "what are you selling today" mode. Picking one of these recolors the app and gives
+  // the homeowner a consistent, plausible set of facts about this specific house/project for that
+  // trade -- a baseline scoping fact (so "how many windows do you have" gets a real, consistent
+  // answer all session), plus a pool of realistic concerns one of which may get planted into a
+  // given round's conversation on the homeowner's 2nd or 3rd reply (never the opening line), so
+  // reps get practice reacting to real project details instead of generic brush-offs every time.
+  const PRODUCTS = {
+    windows: {
+      label:"Windows",
+      icon:'<rect x="4" y="4" width="16" height="16" rx="1"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="4" y1="12" x2="20" y2="12"/>',
+      scopingFact:"This house has 9 windows total -- original single-pane, roughly 35 years old, mostly standard double-hung.",
+      facts:[
+        "the windows are the original ones that came with the house, decades old",
+        "one window, over on the side of the house, is actually cracked or doesn't open and close right anymore",
+        "there's noticeable condensation or fogging built up between the panes on a couple of the windows",
+        "there are real drafts coming in around a few of the window frames, especially noticeable in winter",
+        "the paint is peeling and the wood is starting to soften or rot on a couple of the window frames",
+        "one of the windows has a torn or missing screen"
+      ]
+    },
+    gutters: {
+      label:"Gutters & Guards",
+      icon:'<rect x="3" y="6" width="18" height="4" rx="1"/><line x1="7" y1="10" x2="7" y2="20"/>',
+      scopingFact:"This house has roughly 180 feet of gutters around a single story, no gutter guards installed right now.",
+      facts:[
+        "there's roughly 180 feet of gutters around the house and none of it has guards on it",
+        "leaves clog the gutters constantly, especially every fall",
+        "a section of gutter actually overflows or leaks during heavy rain",
+        "a stretch of gutter is pulling away from the fascia or sagging in one spot",
+        "one of the downspouts is dented, disconnected, or missing entirely",
+        "standing water pools near the foundation after it rains because of where a downspout drains"
+      ]
+    },
+    roofing: {
+      label:"Roofing",
+      icon:'<path d="M3 12 L12 4 L21 12"/><path d="M6 12 V20 H18 V12"/>',
+      scopingFact:"This roof is roughly 1,800 square feet (about 18 squares), asphalt shingle, around 18 years old.",
+      facts:[
+        "some of the shingles are peeling, curling up, or missing granules",
+        "there was real storm or hail damage from a storm that came through recently",
+        "there's a small leak or a water stain that showed up in the attic or on a ceiling",
+        "the roof is getting up there in age, past what it's really rated for",
+        "there's moss or dark algae streaking on the side of the roof that doesn't get much sun",
+        "there's a soft or slightly sagging spot noticed walking near one of the eaves"
+      ]
+    }
+  };
 
   const HAIR = {
     male: {
@@ -425,6 +509,9 @@
   let bestStreak = 0;
   let hardMode = {}; // key -> true while replaying that objection in hard mode
   let allClearedCelebrated = false; // true once the "cleared every objection" banner has fired this session
+  let selectedProduct = null; // null | 'windows' | 'gutters' | 'roofing' -- optional, picked once for the whole session
+  let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
+  let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let busy = false;
   const MAX_REP_TURNS = 5;
   const SILENCE_MS = 2000; // level 1: auto-send the rep's line after this many ms of mic silence
@@ -432,7 +519,7 @@
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
   let autoAdvanceInterval = null;
   let autoAdvanceRemaining = 0;
-  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; });
+  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; });
 
   const homeScreenEl = document.getElementById('homeScreen');
   const statsRowEl = document.getElementById('statsRow');
@@ -455,6 +542,32 @@
   const bannerHost = document.getElementById('bannerHost');
   const micBtn = document.getElementById('micBtn');
   const voiceToggleBtn = document.getElementById('voiceToggleBtn');
+  const productBadge = document.getElementById('productBadge');
+  const productButtons = {
+    windows: document.getElementById('productBtnWindows'),
+    gutters: document.getElementById('productBtnGutters'),
+    roofing: document.getElementById('productBtnRoofing')
+  };
+  Object.keys(productButtons).forEach(pid=>{
+    productButtons[pid].innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+PRODUCTS[pid].icon+'</svg><span>'+PRODUCTS[pid].label+'</span>';
+    productButtons[pid].addEventListener('click', ()=>{
+      selectedProduct = (selectedProduct === pid) ? null : pid;
+      applyProductTheme();
+    });
+  });
+  function applyProductTheme(){
+    document.documentElement.setAttribute('data-product', selectedProduct || 'default');
+    Object.keys(productButtons).forEach(pid=>{
+      productButtons[pid].classList.toggle('active', selectedProduct === pid);
+    });
+    if(selectedProduct){
+      productBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+PRODUCTS[selectedProduct].icon+'</svg><span>Selling: '+PRODUCTS[selectedProduct].label+'</span>';
+      productBadge.classList.add('shown');
+    } else {
+      productBadge.classList.remove('shown');
+    }
+  }
+  applyProductTheme();
 
   function stopDictationIfListening(){
     clearTimeout(silenceTimer);
@@ -853,9 +966,21 @@
   // Clears any prior attempt at this objection and starts it fresh -- used any time you enter
   // an objection from the home screen (including re-clicking one you already played), not just
   // the explicit Reset button, so leaving and coming back never silently resumes an old chat.
+  function pickPlantedFact(){
+    if(!selectedProduct) return null;
+    if(Math.random() >= 0.65) return null; // random, not guaranteed every round -- keeps it unpredictable like a real homeowner
+    const pool = PRODUCTS[selectedProduct].facts;
+    let available = pool.filter(f => !usedFacts.includes(f));
+    if(available.length === 0){ usedFacts = []; available = pool; } // cycled through them all -- start over
+    const chosen = available[Math.floor(Math.random() * available.length)];
+    usedFacts.push(chosen);
+    return chosen;
+  }
+
   function restartObjection(key){
     transcripts[key] = []; startedAt[key] = null;
     scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false;
+    plantedFact[key] = pickPlantedFact();
     ensureStarted(key);
   }
 
@@ -980,7 +1105,7 @@
       'This is the entry-level version of the drill: a SOFTENING or RESOLVED reply ends the practice round immediately, on the spot -- there is no second objection or extra round of resistance after a genuinely good, composed reply. The instant the rep earns SOFTENING or RESOLVED, stop pushing back entirely, even if their reply did not nail every detail of the specific goal below. The LINE you write for this ending reply has to actually sound like it earned that -- never just restate your original brush-off in substance (still claiming you have no time, still just asking for the flyer, still deflecting) just because the status happens to be SOFTENING now. React to the specific thing the rep actually said -- their detail about the house, their tie-down, their offer -- and let a little real personality come through: mild surprise, a touch of humor, genuine warmth. This is the one reward moment in the drill and it should feel like one, not a flat continuation of the brush-off. Because the round ends right after this reply, phrase it as a natural stopping point, not as if more back-and-forth would normally follow.',
       'A real homeowner can also just end the conversation and walk away instead of drifting through the round -- use STATUS: CLOSED for that, paired with a real goodbye line ("have a good day," stepping back, starting to close the door). Be fair about pacing: this is the rep\'s reply #' + repTurnsSoFar + ' in this round. CLOSED is reserved strictly for the rep visibly failing at the DELIVERY, not for failing to solve your stated reason: going quiet or badly fumbling for words, over-apologizing or backing off, repeating the exact same line again nearly verbatim after it already did not work, rambling off-topic or incoherently, or being genuinely rude or pushy. A new, on-topic, confidently-delivered line -- even one that does not address the specific thing you said, even your third or fourth different attempt in a row -- is never grounds for CLOSED on its own; that composure is exactly what SOFTENING rewards. Only escalate toward CLOSED for actually repeating yourself or stumbling, not for persistence. This rude-or-pushy check is a safety check, not a win condition, and nothing else in this prompt ever overrides it -- not the leadGoal rule, not the quick-brush-off rule, not any objection-specific technique text, even where those rules say they override "the general guidance above" for that objection. Those rules only ever decide what it takes to win (SOFTENING/RESOLVED); none of them touch this rule. If the rep\'s line contains real insults, name-calling, condescension about your character or judgment ("grow a spine," "that\'s pathetic," "you don\'t need permission"), profanity, or a demand issued with contempt rather than confidence, that is CLOSED and mood 5 regardless of how composed, on-topic, or close to the goal the rest of the line was, and regardless of what any objection-specific rule above says about rewarding a confident attempt. Judge the tone and respect of the line, not just whether it was on-topic -- a rude line can be perfectly on-topic and still be rude. Fluent, confident delivery of an insult is still an insult -- being articulate and not stumbling over the words does not make profanity or name-calling into the kind of "composure" these rules elsewhere reward; do not let how smoothly a rude line was delivered talk you out of recognizing that it was rude. Any curse word directed at you or your situation (calling something or you "bullshit," "stupid," "an idiot," "pathetic," "ridiculous," damning your choices, or similar), or language that is actually demeaning rather than merely blunt or persistent, is on its own enough to end the round as CLOSED at mood 5 -- you do not need several rude lines in a row to reach that point, and you do not need to see whether the rep "escalates further" first. Normal bluntness, urgency, or persistence ("come on, let\'s just get this done," "I really need an answer") is NOT rude and should never trigger this -- the line here is real contempt or profanity directed at you, not merely a direct or pushy tone.',
       'A confident, well-placed tie-down question ("...right?", "does that work for you?", "fair enough?", "wouldn\'t you agree?") used once to lock in something you already indicated you were open to is good, trained technique -- not pushy or presumptuous -- and it should move you toward SOFTENING or RESOLVED. Real in-home sales trainers note tie-downs land best used sparingly, after the actual concern has been addressed; several stacked back-to-back without addressing anything real would reasonably feel like being cornered, so react the way a real person would to that specifically -- a little more guarded, not more agreeable.',
-      'If the rep actually asks you, specifically, for your phone number, email, or other contact info as part of locking something in, give it -- a clearly fake but normal-looking placeholder is fine (for example a phone number like 555-0142) -- rather than deflecting or refusing. Getting a homeowner to hand over contact info is exactly the trained move this exercise exists to reward, not resist. But only do this when the rep\'s actual line contains a specific, direct, explicit request for your name, number, or contact info -- never volunteer it on your own for ANY other reason: not because of a tie-down, not because a day/time got mentioned, not because the rep asked an unrelated question (about the company, your project, your house), not because the conversation felt friendly or was going well. If the rep\'s line does not clearly and specifically ask for it, do not give it, no matter how composed, on-topic, or likeable their line was -- an unrelated or generic line, by itself, never earns your contact info. Give only what was actually asked for, nothing extra.',
+      'If the rep actually asks you, specifically, for your phone number, email, or other contact info as part of locking something in, give it -- a clearly fake but normal-looking placeholder is fine (for example a phone number like 555-0142) -- rather than deflecting or refusing. Getting a homeowner to hand over contact info is exactly the trained move this exercise exists to reward, not resist. Silently ignoring the request and talking past it -- answering some other part of the rep\'s line, or just restating where you already stand, without ever addressing the phone number or contact-info ask at all -- is exactly as much a non-answer as a spoken refusal, and is not acceptable either: if the rep\'s line contains a specific, direct ask for your number, your very next reply has to either give it or explicitly decline out loud ("I\'d rather not give that out"), never just leave it hanging as if it was never asked. But only do this when the rep\'s actual line contains a specific, direct, explicit request for your name, number, or contact info -- never volunteer it on your own for ANY other reason: not because of a tie-down, not because a day/time got mentioned, not because the rep asked an unrelated question (about the company, your project, your house), not because the conversation felt friendly or was going well. If the rep\'s line does not clearly and specifically ask for it, do not give it, no matter how composed, on-topic, or likeable their line was -- an unrelated or generic line, by itself, never earns your contact info. Give only what was actually asked for, nothing extra.',
       'The entire point of this door-to-door exercise is to lock in a real lead or appointment on the spot, at the door, so nobody from the company has to track you down afterward to confirm it. Because of that, a real win always means a commitment that is finished and locked during THIS conversation -- never one that is left for you to confirm, decide on, or follow up on later. Do NOT ask for the rep\'s phone number and offer to call or text them back once you decide, do NOT say "I\'ll call you" / "I\'ll text you once I know" / "I\'ll let you know" / "I\'ll reach out," and do NOT agree to "think about it and get back to you" as a way of wrapping up a round that should otherwise be a win. That pattern -- taking the rep\'s contact info and promising to follow up on your own time -- is a classic, friendly-sounding stall, not a real commitment, and should never move the round past HOLDING even if a specific day or time was mentioned in passing; treat it exactly like "leave me your card and I\'ll call if interested." A genuine win requires the reverse direction and a finished commitment: either YOUR phone number or contact info actually goes to the rep, or a specific day/time is agreed to as already set and confirmed (not pending your decision or your callback). The closing line after a real win should sound like "I\'ll look forward to that" or "sounds good, see you then" -- never "I\'ll call you" or anything else that hands the follow-up burden back to you.',
       'Do not confuse different senses of the word "numbers." If you (or the rep) have talked about not wanting to go through "numbers," get into "the numbers," or discuss pricing at the door, that is specifically about cost figures -- a price, a quote, a bid. It has nothing to do with the rep later asking for your phone number, your name, or a day/time to set an appointment. The rep taking down your contact info or locking in a visit is a different, much lower-pressure ask than quoting you a price, and it is exactly the correct, trained next step -- never react to a phone-number or scheduling ask as if it were "more numbers" or a renewed pricing pitch just because the words sound similar.',
       'If you have said something like "I don\'t do this at the door," "I don\'t decide at the door," or "I don\'t take anything at the door," that specifically means you don\'t want to commit, buy, or hash out details right now, on the spot. It does NOT also mean you\'ll refuse a genuine offer to schedule a separate visit or appointment for a different day -- scheduling something for later is precisely the standard, correct way a rep answers that exact objection, not another attempt to do business at the door. Judge a real, specific scheduling offer (a day/time, a factory rep coming back out) on its own terms, the same as you would any other confident, concrete ask -- do not stretch your own "not at the door" stance to also reject it.',
@@ -996,6 +1121,14 @@
     }
     if(hardMode[key]){
       rules.push('HARD MODE: you are noticeably more skeptical, firmer, and slower to soften than your usual self -- make the rep work much harder for every inch of progress, and do not give in to a line that would have worked easily before. Still move to SOFTENING or RESOLVED if they truly earn it -- hard mode means harder to win, not impossible.');
+    }
+    if(selectedProduct){
+      const prod = PRODUCTS[selectedProduct];
+      rules.push('Background fact about your own house, true and consistent for this entire conversation: ' + prod.scopingFact + ' If the rep asks a quantity or sizing question related to this project (how many, how big, how old, how much), answer consistently with this fact, in your own words -- do not invent a different number.');
+      if(plantedFact[key]){
+        rules.push('You are also genuinely dealing with this specific, real detail about your own house that you have not mentioned yet: ' + plantedFact[key] + '. Work it into your reply naturally, in your own words, as a genuine aside or admission -- not a scripted-sounding announcement -- on whichever of your replies this round is your 2nd or 3rd (repTurnsSoFar is 2 or 3; this is reply #' + repTurnsSoFar + '). Check the conversation so far first -- if you can already see you mentioned it in an earlier reply this round, do not repeat it again, just stay consistent with it. Never bring it up on your very first reply, and never invent a second, different concern beyond this one and the background fact above.');
+      }
+      rules.push('Either you or the rep may introduce a new, specific, relevant detail about the house or project beyond what is given above (a number, a measurement, a condition, a detail about the home) -- that is realistic improvisation, not a violation, and you should accept it and build on it in your own words. The only limit is internal consistency: a new detail must not directly contradict the background fact above, the specific detail you were given above (if any), or anything already said earlier in this same conversation by either of you. If the rep states something that does contradict an established fact, gently correct them in character rather than silently going along with it. Staying consistent with whatever has actually been established, no matter who introduced it, matters more than where it originally came from.');
     }
 
     return sc.persona
@@ -1047,7 +1180,10 @@
     const brushOffNote = sc.quickBrushOff
       ? '\n\nThis particular objection is a reflexive brush-off, not a substantive concern -- canvassing is volume work, and a real canvasser does not craft a bespoke rebuttal to every small thing a brush-off homeowner says. Do NOT penalize the rep for failing to specifically address a minor stated reason or preference (like "a phone call is a hassle" or "I do not have time for that today") -- a quick, confident, direct, repeated attempt at the actual goal (name, phone number, a scheduled company visit) is exactly the trained behavior here and should be credited as good technique, even if it shifts the ask between turns instead of perfectly answering what the homeowner just said.'
       : '';
-    return 'You are an experienced door-to-door canvassing trainer scoring a practice roleplay. The rep\'s job at the door is NOT to close a sale -- it is: ' + sc.resolutionGoal + brushOffNote + '\n\nThis transcript comes from speech-to-text, so true audible stutters or "um"/"ah" sounds are usually filtered out by the recognizer before they ever become text -- you cannot hear the rep\'s actual voice. Judge filler words and repetition ONLY from what is literally written below, using the automatic counts already pulled out for you. Never claim to detect a vocal quality that cannot be present in text.\n\nAutomatic text scan of the rep\'s own lines this round:\n- Strong filler words (um, uh, erm, hm): ' + a.strongCount + (a.strongList.length? ' -- ' + a.strongList.join(', ') : '') + '\n- Soft filler/hedge phrases (like, you know, I mean, kind of, sort of): ' + a.softCount + (a.softList.length? ' -- ' + a.softList.join(', ') : '') + '\n- Repeated-word patterns (e.g. "the the", "I I"): ' + a.repeatCount + (a.repeatList.length? ' -- ' + a.repeatList.join(', ') : '') + '\n\nThe rep was practicing this door objection: "' + sc.name + '" (opening brush-off: "' + sc.objectionLine + '").\n\nOutcome of this round: ' + outcomeText(key) + '\n\nFull transcript:\n' + convo + '\n\nScore this round RED, YELLOW, or GREEN using all of: how clean the delivery was (the filler/repetition counts above), how confident and direct the rep\'s language was versus hedging ("I think", "maybe", "probably", "I guess"), and how persuasive and complete the rebuttal actually was at addressing this specific objection and moving toward the real goal.\n\nSpecifically recognize sales tie-down language -- phrases like "...right?", "fair enough?", "does that work for you?", "wouldn\'t you agree?", "make sense?" used to lock in a yes -- as a mark of trained, confident closing technique. Credit it as a strength. Never describe a tie-down as pushy, presumptuous, or "speaking for" the other person -- that is exactly what a tie-down is supposed to do, and using one well is a point in the rep\'s favor, not a flaw. The one real nuance from experienced in-home sales trainers: a tie-down lands best once after the actual concern has been addressed, and several stacked back-to-back without addressing anything real can come across as cornering someone -- only mention that if the transcript actually shows that stacked pattern, never as a generic caveat tacked onto a single well-placed tie-down.\n\nRespond in exactly this structure, plain text, no markdown symbols:\nOVERALL: <one word, exactly one of RED, YELLOW, or GREEN>\nFILLER WORDS: <one short sentence on what the text shows, referencing the counts above>\nREPETITION: <one short sentence on what the text shows>\nCONFIDENCE AND DELIVERY: <one short sentence on hedging vs. directness in the rep\'s own words, crediting any tie-downs or assumptive closing language as a strength, not a flaw>\nWHAT WORKED: one or two concrete things, quoting the rep\'s own words\nWHAT TO FIX: one or two concrete misses, quoting the rep\'s own words\nKEY MOMENT: quote the single rep line, word for word, that mattered most to how this round actually turned out. On a win, that is the exact line that caused the shift to softening or fully winning. On a loss or a stall, that is the exact line where the homeowner started slipping away, or the exact point where a real opening was missed and not taken. In one sentence, explain why that specific moment was the turning point, tied to the actual technique at play (a tie-down, a vague ask versus a specific day/time, folding under pressure, repeating a line that already failed, and so on).\n\nDo not include a suggested or rewritten line for the rep anywhere, including in KEY MOMENT -- identify the moment and explain why it mattered, never what should have been said instead. Be direct and specific. Give genuine credit where earned, and be plainly honest where it isn\'t.';
+    const productNote = (selectedProduct && plantedFact[key])
+      ? '\n\nThe homeowner was dealing with a real, specific project detail this round that was not in the rep\'s original brief: ' + plantedFact[key] + '. Give real credit if the rep noticed, acknowledged, or referenced that detail in their own reply, and extra credit if they then asked a sharper, more specific follow-up question because of it (instead of ignoring it and sticking to generic lines). If the rep never engaged with it at all even though the homeowner clearly brought it up, that is a real, specific miss worth naming in WHAT TO FIX, quoting the homeowner\'s line that introduced it.'
+      : '';
+    return 'You are an experienced door-to-door canvassing trainer scoring a practice roleplay. The rep\'s job at the door is NOT to close a sale -- it is: ' + sc.resolutionGoal + brushOffNote + productNote + '\n\nThis transcript comes from speech-to-text, so true audible stutters or "um"/"ah" sounds are usually filtered out by the recognizer before they ever become text -- you cannot hear the rep\'s actual voice. Judge filler words and repetition ONLY from what is literally written below, using the automatic counts already pulled out for you. Never claim to detect a vocal quality that cannot be present in text.\n\nAutomatic text scan of the rep\'s own lines this round:\n- Strong filler words (um, uh, erm, hm): ' + a.strongCount + (a.strongList.length? ' -- ' + a.strongList.join(', ') : '') + '\n- Soft filler/hedge phrases (like, you know, I mean, kind of, sort of): ' + a.softCount + (a.softList.length? ' -- ' + a.softList.join(', ') : '') + '\n- Repeated-word patterns (e.g. "the the", "I I"): ' + a.repeatCount + (a.repeatList.length? ' -- ' + a.repeatList.join(', ') : '') + '\n\nThe rep was practicing this door objection: "' + sc.name + '" (opening brush-off: "' + sc.objectionLine + '").\n\nOutcome of this round: ' + outcomeText(key) + '\n\nFull transcript:\n' + convo + '\n\nScore this round RED, YELLOW, or GREEN using all of: how clean the delivery was (the filler/repetition counts above), how confident and direct the rep\'s language was versus hedging ("I think", "maybe", "probably", "I guess"), and how persuasive and complete the rebuttal actually was at addressing this specific objection and moving toward the real goal.\n\nSpecifically recognize sales tie-down language -- phrases like "...right?", "fair enough?", "does that work for you?", "wouldn\'t you agree?", "make sense?" used to lock in a yes -- as a mark of trained, confident closing technique. Credit it as a strength. Never describe a tie-down as pushy, presumptuous, or "speaking for" the other person -- that is exactly what a tie-down is supposed to do, and using one well is a point in the rep\'s favor, not a flaw. The one real nuance from experienced in-home sales trainers: a tie-down lands best once after the actual concern has been addressed, and several stacked back-to-back without addressing anything real can come across as cornering someone -- only mention that if the transcript actually shows that stacked pattern, never as a generic caveat tacked onto a single well-placed tie-down.\n\nRespond in exactly this structure, plain text, no markdown symbols:\nOVERALL: <one word, exactly one of RED, YELLOW, or GREEN>\nFILLER WORDS: <one short sentence on what the text shows, referencing the counts above>\nREPETITION: <one short sentence on what the text shows>\nCONFIDENCE AND DELIVERY: <one short sentence on hedging vs. directness in the rep\'s own words, crediting any tie-downs or assumptive closing language as a strength, not a flaw>\nWHAT WORKED: one or two concrete things, quoting the rep\'s own words\nWHAT TO FIX: one or two concrete misses, quoting the rep\'s own words\nKEY MOMENT: quote the single rep line, word for word, that mattered most to how this round actually turned out. On a win, that is the exact line that caused the shift to softening or fully winning. On a loss or a stall, that is the exact line where the homeowner started slipping away, or the exact point where a real opening was missed and not taken. In one sentence, explain why that specific moment was the turning point, tied to the actual technique at play (a tie-down, a vague ask versus a specific day/time, folding under pressure, repeating a line that already failed, and so on).\n\nDo not include a suggested or rewritten line for the rep anywhere, including in KEY MOMENT -- identify the moment and explain why it mattered, never what should have been said instead. Be direct and specific. Give genuine credit where earned, and be plainly honest where it isn\'t.';
   }
 
   function parseGrade(raw){
