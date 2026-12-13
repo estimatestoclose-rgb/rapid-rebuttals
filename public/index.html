@@ -588,12 +588,19 @@
   // the dedicated scheduling-offer/scheduling-bounce checks elsewhere, which handle those cases on their
   // own terms.
   const TIE_DOWN_QUESTION_RE = /\b(right|correct|fair enough|wouldn'?t you agree|doesn'?t it|isn'?t that right|ok(ay)?|sound good|sounds good|work(s)? for you|work(s)? out)\?\s*$/i;
+  // Found live: REP_SCHEDULING_PROMPT_RE (used elsewhere to detect "has scheduling been raised at all")
+  // is too broad an exclusion here -- its generic "\bwhat (day|time|evening|morning|afternoon)\b" clause
+  // excludes an innocuous informational question too ("what time does your husband usually get home?"),
+  // which is NOT a scheduling offer for this visit and deserves the direct-question check just as much
+  // as any other real question. This narrower list only excludes a line that actually proposes/offers a
+  // visit slot, so a plain informational question no longer slips through unchecked.
+  const SCHEDULING_OFFER_WORDS_RE = /\bschedul|\bappointment\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b/i;
   function isRealDirectQuestion(line){
     const trimmed = (line || '').trim();
     if(!/\?\s*$/.test(trimmed)) return false;
     if(TIE_DOWN_QUESTION_RE.test(trimmed)) return false;
     if(TWO_TIME_CHOICE_RE.test(trimmed)) return false;
-    if(REP_SCHEDULING_PROMPT_RE.test(trimmed)) return false;
+    if(SCHEDULING_OFFER_WORDS_RE.test(trimmed)) return false;
     return trimmed.split(/\s+/).filter(Boolean).length >= 4;
   }
   // The rep naming their own dollar quote at the door is supposed to be an automatic, instant loss --
