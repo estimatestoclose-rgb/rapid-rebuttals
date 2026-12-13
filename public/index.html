@@ -1576,8 +1576,12 @@
       // only fire the FIRST time scheduling comes up in the whole conversation (checked across every
       // line so far, which already includes this rep turn) so it never interferes with a normal
       // counter-offer or confirmation once the rep has legitimately opened the door to scheduling.
+      // Uses declarativeDaytime() rather than raw DAYTIME_MENTION_RE so a negated mention ("I can't do
+      // today") doesn't itself count as scheduling already being raised -- same negation landmine as the
+      // false-win bug, found in another spot during a re-verification pass. REP_SCHEDULING_PROMPT_RE and
+      // TWO_TIME_CHOICE_RE below still catch a genuine scheduling question/offer with no day/time named.
       const schedulingAlreadyRaised = transcripts[key].some(function(m){
-        return m.speaker !== 'system' && (DAYTIME_MENTION_RE.test(m.text) || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text));
+        return m.speaker !== 'system' && (declarativeDaytime(m.text) || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text));
       });
       if(!schedulingAlreadyRaised && parsed.line && declarativeDaytime(parsed.line)){
         const volunteerCorrectivePrompt = buildReplyPrompt(key)
@@ -1663,7 +1667,13 @@
       // an explicit rule (including named forbidden responses) telling it not to. One corrective retry,
       // only on this exact trigger, rather than hoping yet another rewording of the base rule sticks.
       const SCHED_DECLINE_RE = /\b(no thanks|not interested|i'?ll pass|no way|nope|rather not)\b/i;
-      if(TWO_TIME_CHOICE_RE.test(text) && parsed.line && !DAYTIME_MENTION_RE.test(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line)){
+      // Found live during a post-fix re-verification pass: this used raw DAYTIME_MENTION_RE, which a
+      // negated "today" ("I'm not signing anything today") still matches -- so a reply that completely
+      // ignored a direct Tuesday-or-Wednesday offer and just repeated the old objection slipped through
+      // uncorrected because the word "today" happened to appear in it. Same underlying landmine as the
+      // false-win bug this was fixed for elsewhere; using the negation-aware declarativeDaytime() here
+      // too closes this specific gap without weakening the check for a real day/time answer.
+      if(TWO_TIME_CHOICE_RE.test(text) && parsed.line && !declarativeDaytime(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line)){
         const correctivePrompt = buildReplyPrompt(key)
           + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") does not actually engage with the scheduling offer the rep just made ("' + text + '") -- it has no actual day/time in it, and it is not a clear decline either. Do not ask a question back, and do not just restate an earlier doubt or complaint. Rewrite the reply so it actually does one of these three things: (1) accepts one of the offered options, (2) counters with a specific day/time you would prefer instead, or (3) clearly declines the appointment outright ("no, I\'m not interested in that"). Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
         try{
