@@ -512,6 +512,10 @@
   // tomorrow" -- signals she hasn't actually committed yet, even though a day/time is technically in
   // the sentence. Used to stop a hedged line from sealing the round on its own.
   const HEDGE_RE = /\bi guess\b|\bi suppose\b|\bmaybe\b|\bprobably\b|\bi think\b|\bkind of\b|\bsort of\b/i;
+  // An explicit refusal to commit ("I'm not committing to anything today," "before I agree to
+  // anything") -- a flat decline, stronger than a hedge. Shared by the downgrade check and the
+  // flip-flop upgrade check below so neither one can miss it.
+  const NON_COMMIT_RE = /\bbefore i (commit|agree|decide)\b|\bi'?m not (committing|ready to commit|agreeing)\b|\bnot (committing|ready) to (anything|that)\b|\bwant(?:s|ed|ing)? to know\b[\s\S]{0,60}\bbefore\b|\bbefore (i|we)('d|'ll)? (give|agree|commit)\b/i;
   // The rep naming their own dollar quote at the door is supposed to be an automatic, instant loss --
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
@@ -1483,7 +1487,7 @@
         // Found live: a day/time got repeated several times across the conversation, then the final
         // line explicitly refused to commit ("I'd want to know your company name before I commit to
         // anything") and still won the round off older mentions. Catch an explicit non-commitment too.
-        else if(/\bbefore i (commit|agree|decide)\b|\bi'?m not (committing|ready to commit|agreeing)\b|\bnot (committing|ready) to (anything|that)\b|\bwant(?:s|ed|ing)? to know\b[\s\S]{0,60}\bbefore\b|\bbefore (i|we)('d|'ll)? (give|agree|commit)\b/i.test(parsed.line)){
+        else if(NON_COMMIT_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
         }
       }
@@ -1491,14 +1495,18 @@
       // current line is clearly trying to confirm/lock that same kind of slot, don't let a sudden
       // flip-flop ("actually I'm not picking a time") quietly sit at HOLDING until the turn limit
       // runs out -- that has happened for real and cost a round that was already won in substance.
-      // Must never fire on a hedged current line -- otherwise this immediately re-upgrades a round the
-      // hedge check above just (correctly) downgraded back to HOLDING, which is exactly what happened
-      // in testing: "tomorrow afternoon works, I guess" got hedge-downgraded, then instantly promoted
-      // right back to a win by this block because a day/time was technically present everywhere.
-      if(scenarioStatus[key] === 'holding' && parsed.line && !HEDGE_RE.test(parsed.line)){
+      // Must never fire on a hedged OR explicitly-non-committing current line -- otherwise this
+      // immediately re-upgrades a round the checks above just (correctly) downgraded back to HOLDING.
+      // Found live twice: "tomorrow afternoon works, I guess" got hedge-downgraded then instantly
+      // re-promoted by this block (fixed by the HEDGE_RE exclusion below); later, "I'm not committing
+      // to anything today" got NON_COMMIT_RE-downgraded and STILL got re-promoted, because her only
+      // qualifying earlier line was itself hedged ("tomorrow's fine, I guess") -- a hedged "commitment"
+      // was never real lead evidence in the first place, so it must not count here either.
+      if(scenarioStatus[key] === 'holding' && parsed.line && !HEDGE_RE.test(parsed.line) && !NON_COMMIT_RE.test(parsed.line)){
         // Only a REAL, declarative day/time she stated earlier counts here -- not one that only ever
-        // showed up inside a question she asked back ("what evening are you thinking?").
-        const sheNamedTimeEarlier = transcripts[key].filter(function(m){ return m.speaker==='homeowner'; }).slice(0,-1).some(function(m){ return declarativeDaytime(m.text); });
+        // showed up inside a question she asked back ("what evening are you thinking?"), and not one
+        // that was itself hedged at the time she said it.
+        const sheNamedTimeEarlier = transcripts[key].filter(function(m){ return m.speaker==='homeowner'; }).slice(0,-1).some(function(m){ return declarativeDaytime(m.text) && !HEDGE_RE.test(m.text); });
         const repReferencingTime = DAYTIME_MENTION_RE.test(text);
         // Only a genuine decline of the appointment/job itself counts here -- "I'm not going to pick a
         // time right now" or "I won't commit on the spot" is exactly the flip-flop this rule exists to
