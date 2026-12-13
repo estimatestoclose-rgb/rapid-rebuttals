@@ -520,6 +520,14 @@
   // un-negated day/time elsewhere in the same line (e.g. "I can't do today, but tomorrow's fine") still
   // counts normally, only the negated mention itself is removed.
   const NEGATED_DAYTIME_RE = /\b(not|no|never|won'?t|can'?t|don'?t|doesn'?t|isn'?t|wouldn'?t|couldn'?t|shouldn'?t)\b[^.!?,]{0,40}\b(today|tonight|tomorrow|this (morning|afternoon|evening|weekend)|next week|(mon|tues|wednes|thurs|fri|satur|sun)day)\b/gi;
+  // Found live, a critical gap in the negation scrub above: it only catches negation-BEFORE-day word
+  // order ("not ... today"). The reverse order -- naming the day FIRST, then declining it ("Thursday
+  // doesn't work," "tomorrow isn't good," "Monday won't work") -- is at least as natural a way to decline
+  // a proposed day, and it slipped through completely uncaught, causing a confirmed false win ("Thursday
+  // morning doesn't work either... you guys can leave me a card"). Tied specifically to availability
+  // predicates (work/good/possible/etc.) right after the negation, not just any negation word nearby, so
+  // it doesn't wrongly scrub a real commitment like "Tuesday works, I don't have other plans."
+  const FORWARD_NEGATED_DAYTIME_RE = /\b(today|tonight|tomorrow|this (morning|afternoon|evening|weekend)|next week|(mon|tues|wednes|thurs|fri|satur|sun)day)\b[^.!?,]{0,20}\b(doesn'?t|won'?t|wouldn'?t|can'?t|couldn'?t|don'?t|shouldn'?t)\s+(work|be (good|possible|doable|great|easy|convenient|ideal))\b|\b(today|tonight|tomorrow|this (morning|afternoon|evening|weekend)|next week|(mon|tues|wednes|thurs|fri|satur|sun)day)\b[^.!?,]{0,20}\b(isn'?t|wasn'?t)\s+(good|possible|doable|great|easy|convenient|ideal|going to work)\b/gi;
   // Soft, non-committal hedging around an otherwise-real day/time -- "mornings, I guess," "maybe
   // tomorrow" -- signals she hasn't actually committed yet, even though a day/time is technically in
   // the sentence. Used to stop a hedged line from sealing the round on its own, AND to decide whether
@@ -561,7 +569,11 @@
   // and I'll reach out" family of stalls from ever ending a round, but had no code-level backstop at
   // all. This catches that whole family: her taking the rep's contact info (or just promising) to
   // follow up on her own time, instead of a finished commitment made during this conversation.
-  const STALL_DEFER_RE = /\bi'?ll (call|text) you\b|\bi'?ll (reach out|get back to you|let you know)\b|\btext you once i know\b|\bcall you once i (know|decide|figure)\b|\bthink (it over|about it)\b[^.!?]{0,40}\b(get back to you|let you know|call you|text you)\b|\bgive me your (number|card)\b[^.!?]{0,20}\bi'?ll (call|reach out|let you know)\b|\bi'?ll keep (it|that|you) in mind\b/i;
+  // Found live: "you guys can leave me a card or a brochure and I'll look at it when I've got a minute"
+  // is exactly the stall rule 1368 names by example ("treat it exactly like leave me your card and I'll
+  // call if interested") but wasn't actually caught -- added as a dedicated addition below alongside the
+  // original "I'll call you" family.
+  const STALL_DEFER_RE = /\bi'?ll (call|text) you\b|\bi'?ll (reach out|get back to you|let you know)\b|\btext you once i know\b|\bcall you once i (know|decide|figure)\b|\bthink (it over|about it)\b[^.!?]{0,40}\b(get back to you|let you know|call you|text you)\b|\bgive me your (number|card)\b[^.!?]{0,20}\bi'?ll (call|reach out|let you know)\b|\bi'?ll keep (it|that|you) in mind\b|\bleave\s+(me\s+)?(a\s+)?(card|brochure|something|that|it|pamphlet|flyer)\b[^.!?]{0,40}\bi'?ll (look (at it|it over)|check it out|read it over|glance at it|go over it)\b|\bi'?ll (look (at it|it over)|check it out|read it over|glance at it|go over it)\b[^.!?]{0,30}\b(when|once)\b[^.!?]{0,25}\b(get a chance|have (a )?minute|have time|can)\b/i;
   // Narrow, cheap gate for the Bug-D semantic non-answer check below: only when the rep's own line
   // actually contains some form of concrete, checkable proof is it worth paying for an extra model
   // call to judge whether the reply engaged with it.
@@ -629,7 +641,7 @@
     if(!line) return false;
     const sentences = line.split(/(?<=[.?!])\s+/);
     const statementPart = sentences.filter(function(s){ return !/\?\s*$/.test(s.trim()); }).join(' ');
-    const scrubbed = statementPart.replace(NEGATED_DAYTIME_RE, ' ');
+    const scrubbed = statementPart.replace(NEGATED_DAYTIME_RE, ' ').replace(FORWARD_NEGATED_DAYTIME_RE, ' ');
     return DAYTIME_MENTION_RE.test(scrubbed);
   }
 
