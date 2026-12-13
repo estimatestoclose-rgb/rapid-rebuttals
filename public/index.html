@@ -576,6 +576,13 @@
   // TWO_TIME_CHOICE_RE below to decide whether a day/time appearing in the homeowner's own reply was
   // actually prompted by the rep, or whether she is the one originating it out of nowhere.
   const REP_SCHEDULING_PROMPT_RE = /\bschedul|\bappointment\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b|\bwhat (day|time|evening|morning|afternoon)\b/i;
+  // Found live: a round where the rep only ever offered a day ("tomorrow or Saturday," no hour), and
+  // she was the one who eventually invented an exact hour ("put me down for nine") that neither side
+  // had said anywhere before -- a day-of-week counter-offer is normal, real negotiation, but conjuring
+  // a specific clock time out of nowhere is still her doing the rep's scheduling for him. Scoped
+  // narrowly to actual clock times (a number with am/pm or o'clock, noon/midnight) rather than any
+  // day/time mention, so swapping which DAY she wants is still completely unaffected.
+  const CLOCK_TIME_RE = /\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o'?clock\b|\bnoon\b|\bmidnight\b|\b(at|for|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))/i;
 
   // Returns an array of {amount, label} point events for one rep line, given which turn number
   // this is in the round (1 = the rep's very first reply to the objection).
@@ -1563,6 +1570,25 @@
             result = volunteerRetryResult; parsed = volunteerRetryParsed;
           }
         } catch(volunteerRetryErr){ /* if the retry call fails or still volunteers one, just keep the original reply */ }
+      }
+
+      // Found live: once a DAY was already on the table (the rep offered "tomorrow or Saturday," she
+      // picked Saturday), she went on to invent the exact HOUR herself ("put me down for nine") with
+      // neither side ever having said a specific time before. Per Martin, explicit: countering with her
+      // own day is fine, real negotiation -- but she should never be the one who comes up with the exact
+      // clock time; that has to come from the rep (an offer she accepts) or already be in the
+      // conversation. Only fires the first time an actual clock time appears anywhere in the round.
+      const clockTimeAlreadyEstablished = transcripts[key].some(function(m){ return CLOCK_TIME_RE.test(m.text); });
+      if(!clockTimeAlreadyEstablished && parsed.line && CLOCK_TIME_RE.test(parsed.line) && !CLOCK_TIME_RE.test(text)){
+        const clockTimeCorrectivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") states a specific clock time, but neither you nor the rep has named an actual hour anywhere in this conversation yet -- the rep\'s current line ("' + text + '") didn\'t offer one either. Picking or countering with a DAY of your own is fine, but you must never be the one who comes up with the exact hour -- leave it general (a day, or a part of the day like morning/afternoon/evening is fine) and let the rep be the one who proposes or locks the specific time. Rewrite the reply with no specific clock time (no "9," "2pm," "noon," etc.) anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+        try{
+          const clockTimeRetryResult = await sample(clockTimeCorrectivePrompt, {modelTier:'default', cache:false});
+          const clockTimeRetryParsed = parseReply(clockTimeRetryResult && clockTimeRetryResult.text);
+          if(clockTimeRetryParsed && clockTimeRetryParsed.line && !CLOCK_TIME_RE.test(clockTimeRetryParsed.line)){
+            result = clockTimeRetryResult; parsed = clockTimeRetryParsed;
+          }
+        } catch(clockTimeRetryErr){ /* if the retry call fails or still invents one, just keep the original reply */ }
       }
 
       // Found live: she re-raised the exact same underlying doubt ("I don't know who you guys are")
