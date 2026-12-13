@@ -263,7 +263,7 @@
       resolutionGoal:"the homeowner agrees to a specific day and time for a quick second look or backup quote, without the rep arguing or bad-mouthing the other company -- a low-pressure ask, not a full comparison pitched at the door."
     },
     no_time: {
-      key:"no_time", name:"I Do Not Have Time", voice:"airy", quickBrushOff:true, leadGoal:true,
+      key:"no_time", name:"I Do Not Have Time", voice:"airy", hairKey:"femaleLong", quickBrushOff:true, leadGoal:true,
       objectionLine:"I am actually right in the middle of something -- can you catch me another time?",
       brief:"\"Catch me later\" with no specifics almost never happens. The fix is getting your name/number or a locked company visit before you leave the porch.",
       persona:"You are a homeowner who is legitimately a little busy (cooking, on a call, mid-task) and wants this to end quickly without being rude, so you offer a vague \"catch me later.\" A canvasser personally calling you back isn't really a thing -- what actually moves you is any direct, confident ask for your phone number and/or a specific day/time for a visit from the company, rather than accepting your vague answer and leaving empty-handed. The ask does not need to be perfectly worded or address why you're busy -- a plain, direct attempt at your number or a scheduled time is enough to make you pause and engage. If they just say \"okay, no problem\" and start to leave without asking for anything concrete, treat that as the interaction ending -- you won't proactively follow up. Stay in character, one to two sentences only.",
@@ -287,7 +287,7 @@
       resolutionGoal:"the rep gets a specific day/time for the free on-site assessment -- a specific price or range named by the rep at the door is never an acceptable way to resolve this objection, no matter how much real qualifying information came before it, and vague agreement to \"get a look at it sometime,\" or even a phone number, without an actual named day/time, is not enough either."
     },
     leave_your_card: {
-      key:"leave_your_card", name:"Just Leave a Card", voice:"airy", quickBrushOff:true, leadGoal:true,
+      key:"leave_your_card", name:"Just Leave a Card", voice:"airy", hairKey:"femaleLong", quickBrushOff:true, leadGoal:true,
       objectionLine:"Why don't you just leave me a card -- I'll call if we're interested.",
       brief:"Almost nobody calls back from a business card. The fix is getting their name/number or a locked company visit instead.",
       persona:"You are a homeowner offering the easiest-sounding brush-off: take a card, maybe call later (you probably won't). You give up your own name and phone number, or agree to a scheduled company visit, any time the canvasser makes a direct, confident ask for it -- it doesn't need to be a smooth or perfectly-framed pitch, just a real attempt instead of quietly accepting the card brush-off. If the canvasser just hands over a card and leaves without asking for anything, that's the end of it. Stay in character, one to two sentences only.",
@@ -1642,6 +1642,28 @@
             result = repeatRetryResult; parsed = repeatRetryParsed;
           }
         } catch(repeatRetryErr){ /* if the retry call fails or still repeats, just keep the original reply */ }
+      }
+
+      // Found live: once she's already given her name earlier in the round, the model sometimes keeps
+      // tacking the identical self-introduction back onto a LATER line too ("Diane's the name by the
+      // way") even though nobody asked again -- a real person does not keep reintroducing themselves.
+      // A corrective retry (ask her to rewrite without naming herself again) is safer here than
+      // regex-stripping the clause out of an already-written sentence, which risks leaving a broken or
+      // dangling fragment behind.
+      if(!ASKS_NAME_RE.test(text) && voiceProfile && voiceProfile.name && parsed.line){
+        const selfIntroRe = new RegExp('\\b(' + voiceProfile.name + '\\\'?s the name|i\\\'?m\\s+' + voiceProfile.name + '\\b|it\\\'?s\\s+' + voiceProfile.name + '\\b|my name\\\'?s\\s+' + voiceProfile.name + ')\\b', 'i');
+        const alreadyGaveName = transcripts[key].some(function(m){ return m.speaker==='homeowner' && selfIntroRe.test(m.text); });
+        if(alreadyGaveName && selfIntroRe.test(parsed.line)){
+          const introCorrectivePrompt = buildReplyPrompt(key)
+            + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") introduces yourself again ("' + voiceProfile.name + '\'s the name" or similar), but you already gave your name earlier in this same conversation -- a real person does not reintroduce themselves a second time. Rewrite the reply with the same meaning but without naming yourself again anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          try{
+            const introRetryResult = await sample(introCorrectivePrompt, {modelTier:'default', cache:false});
+            const introRetryParsed = parseReply(introRetryResult && introRetryResult.text);
+            if(introRetryParsed && introRetryParsed.line && !selfIntroRe.test(introRetryParsed.line)){
+              result = introRetryResult; parsed = introRetryParsed;
+            }
+          } catch(introRetryErr){ /* if the retry call fails or still reintroduces, just keep the original reply */ }
+        }
       }
 
       typingRow.remove();
