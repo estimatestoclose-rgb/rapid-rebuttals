@@ -532,6 +532,15 @@
   // anything") -- a flat decline, stronger than a hedge. Shared by the downgrade check and the
   // flip-flop upgrade check below so neither one can miss it.
   const NON_COMMIT_RE = /\bbefore i (commit|agree|decide)\b|\bi'?m not (committing|ready to commit|agreeing)\b|\bnot (committing|ready) to (anything|that)\b|\bwant(?:s|ed|ing)? to know\b[\s\S]{0,60}\bbefore\b|\bbefore (i|we)('d|'ll)? (give|agree|commit)\b/i;
+  // Found live: a day/time already named and reconfirmed three times in a row ("Thursday at five it
+  // is") still never won, because every one of those lines also said some version of "before I agree
+  // to anything" -- but what she was actually declining to agree to was the JOB/purchase pending seeing
+  // the roof in person, a normal, explicitly-allowed real-world contingency per the prompt's own rules
+  // on logistical conditions, NOT a refusal of the appointment itself. NON_COMMIT_RE can't tell those
+  // two "anything"s apart on its own, so this carve-out does: if the line pairs that non-commit phrase
+  // with a reference to seeing/inspecting the work in person, it's the allowed contingency, not a real
+  // non-commitment, and should not block the win.
+  const JOB_CONTINGENCY_RE = /\b(see|look at|inspect)\b[^.!?]{0,30}\b(myself|in person|first)\b|\buntil i see\b|\bsee it (myself|in person|first)\b|\bsee what('s| is| he| she| they)\b|\bsee (the roof|the work|it) (myself|in person)\b/i;
   // The homeowner handing the scheduling question back to the REP -- "what time would work for you?",
   // "what evening are you thinking?" -- instead of answering it herself. A real homeowner still being
   // sold to does not volunteer to run the appointment logistics for the canvasser. Deliberately narrow:
@@ -1653,8 +1662,10 @@
         }
         // Found live: a day/time got repeated several times across the conversation, then the final
         // line explicitly refused to commit ("I'd want to know your company name before I commit to
-        // anything") and still won the round off older mentions. Catch an explicit non-commitment too.
-        else if(NON_COMMIT_RE.test(parsed.line)){
+        // anything") and still won the round off older mentions. Catch an explicit non-commitment too --
+        // unless it's actually the allowed "see it in person before I agree" contingency above, paired
+        // with a real day/time in this same line, in which case it is not a refusal of the appointment.
+        else if(NON_COMMIT_RE.test(parsed.line) && !(JOB_CONTINGENCY_RE.test(parsed.line) && thisLineDeclared)){
           scenarioStatus[key] = 'holding';
         }
         // Belt and suspenders on top of the corrective retry above: if she still ends up asking the
@@ -1677,7 +1688,7 @@
       // to anything today" got NON_COMMIT_RE-downgraded and STILL got re-promoted, because her only
       // qualifying earlier line was itself hedged ("tomorrow's fine, I guess") -- a hedged "commitment"
       // was never real lead evidence in the first place, so it must not count here either.
-      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !NON_COMMIT_RE.test(parsed.line) && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
+      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !(NON_COMMIT_RE.test(parsed.line) && !JOB_CONTINGENCY_RE.test(parsed.line)) && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
         // Only a REAL, declarative day/time she stated earlier counts here -- not one that only ever
         // showed up inside a question she asked back ("what evening are you thinking?"), and not one
         // that was itself hedged at the time she said it.
