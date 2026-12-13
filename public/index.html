@@ -62,6 +62,9 @@
   .brief b{color:var(--fg);font-weight:600}
   .objection-tag{display:inline-block;font-size:0.7rem;letter-spacing:.04em;text-transform:uppercase;background:var(--chip);color:var(--fg-muted);padding:3px 8px;border-radius:5px;margin-bottom:6px}
   .voice-tag{margin-left:6px}
+  /* On small screens the coaching brief was eating too much vertical space above the chat log --
+     tighten it up so the transcript (the thing you actually want visible) gets the room instead. */
+  @media (max-width:520px){ .brief{margin:6px auto 0;padding-top:6px;font-size:0.76rem;line-height:1.35} }
 
   main{flex:1 1 auto;overflow-y:auto;min-height:0}
 
@@ -529,6 +532,13 @@
   // anything") -- a flat decline, stronger than a hedge. Shared by the downgrade check and the
   // flip-flop upgrade check below so neither one can miss it.
   const NON_COMMIT_RE = /\bbefore i (commit|agree|decide)\b|\bi'?m not (committing|ready to commit|agreeing)\b|\bnot (committing|ready) to (anything|that)\b|\bwant(?:s|ed|ing)? to know\b[\s\S]{0,60}\bbefore\b|\bbefore (i|we)('d|'ll)? (give|agree|commit)\b/i;
+  // The homeowner handing the scheduling question back to the REP -- "what time would work for you?",
+  // "what evening are you thinking?" -- instead of answering it herself. A real homeowner still being
+  // sold to does not volunteer to run the appointment logistics for the canvasser. Deliberately narrow:
+  // it requires asking what's good/convenient FOR the rep (or the explicit "thinking"/"set up" phrasings
+  // already named in the prompt), so it does NOT catch a legitimate question about the company's own
+  // hours ("what days are you guys out here this week?"), which is a real, allowed clarifying question.
+  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+are\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b/i;
   // The rep naming their own dollar quote at the door is supposed to be an automatic, instant loss --
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
@@ -953,9 +963,17 @@
 
   function renderBrief(){
     const sc = OBJECTIONS[current];
-    const voiceProfile = VOICE_PROFILE[sc.voice];
-    const voiceLabel = sc.voice ? (sc.voice.charAt(0).toUpperCase() + sc.voice.slice(1)) + (voiceProfile ? ' (' + voiceProfile.name + ')' : '') : '';
-    briefEl.innerHTML = '<span class="objection-tag">'+escapeHtml(sc.name)+'</span><span class="objection-tag voice-tag">Voice: '+escapeHtml(voiceLabel)+'</span><br><b>What to listen for:</b> '+escapeHtml(sc.brief);
+    // Per Martin: drop the "Voice: X (Name)" tag entirely -- it's internal bookkeeping, not
+    // something the person playing the rep needs to see. And once the round is actually over,
+    // the "What to listen for" coaching text has already done its job and is just dead weight --
+    // on mobile especially it was pushing the chat transcript (the thing you actually want to see
+    // right after finishing) half off the screen. Collapse down to just the objection name once
+    // ended[current] is true; keep the full coaching line while the round is still live.
+    if(ended[current]){
+      briefEl.innerHTML = '<span class="objection-tag">'+escapeHtml(sc.name)+'</span>';
+    } else {
+      briefEl.innerHTML = '<span class="objection-tag">'+escapeHtml(sc.name)+'</span><br><b>What to listen for:</b> '+escapeHtml(sc.brief);
+    }
   }
 
   function renderHardModeRow(){
@@ -1462,6 +1480,25 @@
       let result = await sample(buildReplyPrompt(key), {modelTier:'default', cache:false});
       let parsed = parseReply(result && result.text);
 
+      // Found live (reported by Martin): the homeowner asked the REP what time would work for HIM,
+      // then set the appointment herself off his answer and the round won -- the rep never actually
+      // had to close anything. There's already an explicit prompt rule banning this ("what evening are
+      // you thinking?", "what do you want to set up?", "when were you thinking?") but the model used a
+      // new phrasing ("what time would work for you?") that wasn't one of the banned examples and slid
+      // right through. A pattern match catches any phrasing of this, not just the three the prompt
+      // happens to list.
+      if(HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line || '')){
+        const bounceCorrectivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the REP what time or day works for HIM -- that hands the scheduling logistics back to the canvasser, which a real homeowner who is still being sold to does not do. Rewrite the reply so YOU are the one responding to a scheduling ask, not making one: accept a specific time if one was offered, counter with a specific day/time of your own that works for you, ask a real clarifying question about something other than scheduling (who is coming, what it costs, how long it takes), or decline. Never ask the rep what is convenient for them. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+        try{
+          const bounceRetryResult = await sample(bounceCorrectivePrompt, {modelTier:'default', cache:false});
+          const bounceRetryParsed = parseReply(bounceRetryResult && bounceRetryResult.text);
+          if(bounceRetryParsed && bounceRetryParsed.line && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(bounceRetryParsed.line)){
+            result = bounceRetryResult; parsed = bounceRetryParsed;
+          }
+        } catch(bounceRetryErr){ /* if the retry call fails or still bounces, just keep the original reply */ }
+      }
+
       // The model kept dodging a concrete scheduling offer ("mornings or afternoons") by asking an
       // unrelated question back or restating an old doubt instead of actually answering it, even with
       // an explicit rule (including named forbidden responses) telling it not to. One corrective retry,
@@ -1543,6 +1580,14 @@
         else if(NON_COMMIT_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
         }
+        // Belt and suspenders on top of the corrective retry above: if she still ends up asking the
+        // rep what time works for HIM ("what time would work for you?") rather than answering it
+        // herself, that can never be the line that actually seals a win -- the rep did not close
+        // anything, she offered to schedule herself. Found live: this happened, she "set the
+        // appointment" off her own question, and the round gave a passing grade anyway.
+        else if(HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
+          scenarioStatus[key] = 'holding';
+        }
       }
       // Other direction too: if SHE already named a day/time earlier in this round and the rep's
       // current line is clearly trying to confirm/lock that same kind of slot, don't let a sudden
@@ -1555,7 +1600,7 @@
       // to anything today" got NON_COMMIT_RE-downgraded and STILL got re-promoted, because her only
       // qualifying earlier line was itself hedged ("tomorrow's fine, I guess") -- a hedged "commitment"
       // was never real lead evidence in the first place, so it must not count here either.
-      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !NON_COMMIT_RE.test(parsed.line)){
+      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !NON_COMMIT_RE.test(parsed.line) && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
         // Only a REAL, declarative day/time she stated earlier counts here -- not one that only ever
         // showed up inside a question she asked back ("what evening are you thinking?"), and not one
         // that was itself hedged at the time she said it.
@@ -1746,8 +1791,23 @@
       if(!voices.length) return null;
       const wantFemale = (VOICE_PARAMS[key] || {}).genderHint !== 'male';
       const hints = wantFemale ? FEMALE_HINTS : MALE_HINTS;
+      const oppositeHints = wantFemale ? MALE_HINTS : FEMALE_HINTS;
       const byHint = voices.find(v => hints.some(h => v.name.toLowerCase().includes(h)));
-      return byHint || voices[0];
+      if(byHint) return byHint;
+      // Found live (reported by Martin): on mobile, the device's actual English voice list often has
+      // no name matching either hint list at all -- every persona then silently fell back to the exact
+      // same voices[0], which happens to be one gender, so any avatar drawn as the OTHER gender played
+      // with a mismatched voice (a male picture speaking in a female voice, and vice versa). Two-part
+      // fix: first, never actively pick a voice whose name matches the OPPOSITE gender's hints -- that
+      // would be actively wrong, not just unlabeled. Second, once genuinely unlabeled voices are all
+      // that's left, still split male- and female-wanted personas across different ends of that list
+      // instead of collapsing every persona onto the identical voices[0] -- on a device with more than
+      // one voice, that at least gives the four personas some real variation instead of guaranteeing
+      // a chunk of them sound wrong.
+      const notOpposite = voices.filter(v => !oppositeHints.some(h => v.name.toLowerCase().includes(h)));
+      const pool = notOpposite.length ? notOpposite : voices;
+      const idx = wantFemale ? 0 : (pool.length - 1);
+      return pool[idx];
     }
     let currentUtterance = null;
     return {
