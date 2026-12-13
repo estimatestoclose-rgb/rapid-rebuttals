@@ -538,7 +538,7 @@
   // it requires asking what's good/convenient FOR the rep (or the explicit "thinking"/"set up" phrasings
   // already named in the prompt), so it does NOT catch a legitimate question about the company's own
   // hours ("what days are you guys out here this week?"), which is a real, allowed clarifying question.
-  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+are\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b/i;
+  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b/i;
   // The rep naming their own dollar quote at the door is supposed to be an automatic, instant loss --
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
