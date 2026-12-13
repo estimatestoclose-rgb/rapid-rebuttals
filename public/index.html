@@ -1404,9 +1404,25 @@
     logEl.appendChild(typingRow); main_scroll();
 
     try{
-      const result = await sample(buildReplyPrompt(key), {modelTier:'default', cache:false});
+      let result = await sample(buildReplyPrompt(key), {modelTier:'default', cache:false});
+      let parsed = parseReply(result && result.text);
+
+      // The model kept dodging a concrete scheduling offer ("mornings or afternoons") by asking an
+      // unrelated question back or restating an old doubt instead of actually answering it, even with
+      // an explicit rule (including named forbidden responses) telling it not to. One corrective retry,
+      // only on this exact trigger, rather than hoping yet another rewording of the base rule sticks.
+      const SCHED_DECLINE_RE = /\b(no thanks|not interested|i'?ll pass|no way|nope|rather not)\b/i;
+      if(TWO_TIME_CHOICE_RE.test(text) && parsed.line && !DAYTIME_MENTION_RE.test(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line)){
+        const correctivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") does not actually engage with the scheduling offer the rep just made ("' + text + '") -- it has no actual day/time in it, and it is not a clear decline either. Do not ask a question back, and do not just restate an earlier doubt or complaint. Rewrite the reply so it actually does one of these three things: (1) accepts one of the offered options, (2) counters with a specific day/time you would prefer instead, or (3) clearly declines the appointment outright ("no, I\'m not interested in that"). Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+        try{
+          const retryResult = await sample(correctivePrompt, {modelTier:'default', cache:false});
+          const retryParsed = parseReply(retryResult && retryResult.text);
+          if(retryParsed && retryParsed.line){ result = retryResult; parsed = retryParsed; }
+        } catch(retryErr){ /* if the retry call fails for any reason, just keep the original reply */ }
+      }
+
       typingRow.remove();
-      const parsed = parseReply(result && result.text);
       // The model kept skipping giving her own name even on a direct ask ("what's your name?"),
       // despite an explicit prompt rule requiring it -- guarantee it in code instead of hoping the
       // next wording of that rule finally lands.
