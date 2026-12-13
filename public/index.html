@@ -566,6 +566,24 @@
   // actually contains some form of concrete, checkable proof is it worth paying for an extra model
   // call to judge whether the reply engaged with it.
   const REP_CONCRETE_PROOF_RE = /\b(my|the) (license|licence)\b|\blicense\s*(number|#|no\.?)\b|\bbadge\s*(number|#)?\b|\bmy (name is|name'?s)\b|\bi'?m\s+\w+\s+(with|from)\b|\bsupervisor'?s?\s+(number|name|contact)\b|\bmanager'?s?\s+(number|name|contact)\b|\byou can call\b|\bcall (my|the) (office|manager|supervisor)\b|\b(did|redid|replaced)\s+(the|your neighbor|a)\b[^.!?]{0,30}\b(roof|windows|siding|gutters)\b|\bi'?ve been (doing|working)\b[^.!?]{0,20}\byears\b/i;
+  // Found live during a re-verification pass: the concrete-proof gate above only covers the rep GIVING
+  // proof, but the exact same ignore-and-repeat failure also happens when the rep asks a direct,
+  // specific, substantive question that isn't proof-giving at all ("when's he usually home in the
+  // evenings?") -- she dodged it and just repeated her earlier refrain instead. Rule 1356 (circle-back
+  // technique) already requires answering any real question like this, not just a proof-giving one.
+  // This is a second, narrow gate for the same semantic check below: a real question (ends in "?",
+  // substantive length) that isn't a tie-down ("right?", "fair enough?") and isn't already covered by
+  // the dedicated scheduling-offer/scheduling-bounce checks elsewhere, which handle those cases on their
+  // own terms.
+  const TIE_DOWN_QUESTION_RE = /\b(right|correct|fair enough|wouldn'?t you agree|doesn'?t it|isn'?t that right|ok(ay)?|sound good|sounds good|work(s)? for you|work(s)? out)\?\s*$/i;
+  function isRealDirectQuestion(line){
+    const trimmed = (line || '').trim();
+    if(!/\?\s*$/.test(trimmed)) return false;
+    if(TIE_DOWN_QUESTION_RE.test(trimmed)) return false;
+    if(TWO_TIME_CHOICE_RE.test(trimmed)) return false;
+    if(REP_SCHEDULING_PROMPT_RE.test(trimmed)) return false;
+    return trimmed.split(/\s+/).filter(Boolean).length >= 4;
+  }
   // The rep naming their own dollar quote at the door is supposed to be an automatic, instant loss --
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
@@ -1625,14 +1643,25 @@
       // rep's CURRENT line actually contains some form of concrete proof (checked by regex, cheap), and
       // when it does, asks the model directly whether the planned reply actually engages with that
       // specific proof, rather than trying to enumerate every way of ignoring it.
-      if(REP_CONCRETE_PROOF_RE.test(text) && parsed.line){
+      // Also found live in a later re-verification pass: the exact same ignore-and-repeat failure
+      // happens on a direct, substantive question from the rep that isn't proof-giving at all ("when's
+      // he usually home in the evenings?") -- per rule 1356 (circle-back technique), any real question
+      // deserves a real answer, not just a proof-giving line. isRealDirectQuestion() gates that second
+      // case narrowly (a genuine question, not a tie-down or a scheduling line already handled by its
+      // own dedicated check elsewhere), and the same semantic check below covers both triggers.
+      const repGaveConcreteProof = REP_CONCRETE_PROOF_RE.test(text);
+      const repAskedRealQuestion = !repGaveConcreteProof && isRealDirectQuestion(text);
+      if((repGaveConcreteProof || repAskedRealQuestion) && parsed.line){
         try{
-          const nonAnswerCheckPrompt = 'The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.';
+          const nonAnswerCheckPrompt = repGaveConcreteProof
+            ? ('The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.')
+            : ('The rep (canvasser) just asked: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above is a direct, specific, substantive question. Does the homeowner\'s planned reply actually answer that SPECIFIC question -- even briefly, even while still staying skeptical overall -- or does it ignore the question entirely, answer a different question instead, or just restate an earlier point without ever addressing what was actually asked? Answer with exactly one word: ENGAGED or IGNORED.');
           const checkResult = await sample(nonAnswerCheckPrompt, {modelTier:'default', cache:false});
           const checkText = ((checkResult && checkResult.text) || '').trim().toUpperCase();
           if(checkText.indexOf('IGNORED') !== -1){
-            const nonAnswerCorrectivePrompt = buildReplyPrompt(key)
-              + '\n\nCORRECTION REQUIRED: the rep just gave you a specific, concrete piece of proof or detail ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually engage with it -- it ignores it, restates an old doubt without reference to it, or raises a brand new unrelated concern instead. Rewrite the reply so it actually acknowledges that specific detail the rep just gave you, even briefly and even while you can still stay appropriately skeptical overall -- do not pretend it was never said. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+            const nonAnswerCorrectivePrompt = buildReplyPrompt(key) + (repGaveConcreteProof
+              ? ('\n\nCORRECTION REQUIRED: the rep just gave you a specific, concrete piece of proof or detail ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually engage with it -- it ignores it, restates an old doubt without reference to it, or raises a brand new unrelated concern instead. Rewrite the reply so it actually acknowledges that specific detail the rep just gave you, even briefly and even while you can still stay appropriately skeptical overall -- do not pretend it was never said. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.')
+              : ('\n\nCORRECTION REQUIRED: the rep just asked you a direct, specific question ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually answer it -- it ignores the question, answers something else instead, or just restates an earlier point. Rewrite the reply so it actually gives a real, specific answer to that exact question, even briefly and even while you can still stay appropriately skeptical overall. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.'));
             try{
               const nonAnswerRetryResult = await sample(nonAnswerCorrectivePrompt, {modelTier:'default', cache:false});
               const nonAnswerRetryParsed = parseReply(nonAnswerRetryResult && nonAnswerRetryResult.text);
