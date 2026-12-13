@@ -500,6 +500,15 @@
   // Plural forms ("mornings or afternoons") matter here -- that exact phrasing is in Martin's own real
   // scripts and was silently never matching before, since the word list only had the singular forms.
   const TWO_TIME_CHOICE_RE = /\b(mornings?|afternoons?|evenings?|today|tomorrow|weekdays?|weekends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|\d{1,2}(:\d{2})?\s*(am|pm)?)\b[^.!?]{0,20}\bor\b[^.!?]{0,20}\b(mornings?|afternoons?|evenings?|today|tomorrow|weekdays?|weekends?|(mon|tues|wednes|thurs|fri|satur|sun)days?|\d{1,2}(:\d{2})?\s*(am|pm)?)\b/i;
+  // Bug G from the earlier sweep: TWO_TIME_CHOICE_RE only catches a choice between TWO options
+  // ("Tuesday or Wednesday"). A single, specific day/time counter-offer phrased as a question
+  // ("What if Thursday morning instead?", "Does 2pm work?") is just as much a concrete scheduling
+  // offer and deserves the same non-engagement correction below, but fell through this gate
+  // entirely since it has no second option to join with "or" -- found live, got ignored once
+  // (didn't cost that round, but it's a real gap). Deliberately requires an offer-phrasing lead-in
+  // (how about / what if / does X work / etc.), not just any day/time word anywhere in the rep's
+  // line, so a day/time mentioned in passing (not as an offer) doesn't wrongly trigger this.
+  const SINGLE_TIME_OFFER_PHRASE_RE = /\b(how about|what if|what about|does\s+[^.!?]{0,20}\bwork\b|would\s+[^.!?]{0,20}\bwork\b|could\s+we\s+do\b|let'?s\s+(say|do)\b)\b/i;
   const LOCAL_CREDIBILITY_RE = /\b(down the street|next door|your neighbor|nearby|in the (area|neighborhood)|been (doing|working) (this|here|in)|years? (in|around) (the )?(area|neighborhood)|licensed|insured|\bbbb\b|local (company|crew|team))\b/i;
   const ASSUMPTIVE_NEXT_STEP_RE = /\bi'?ll (go ahead and )?get you\b|\bi'?m going to (go ahead and )?get you\b|\blet'?s get you\b|\bi'?ll (put|pencil) you (down|in)\b|\bi'?ll get (that|this) (scheduled|set up|on the (books|schedule))\b|\bwe'?ll go ahead and\b/i;
   // Matches a full 10-digit phone number, OR a 7-digit local-format number like "555-5555" /
@@ -1729,9 +1738,10 @@
       // uncorrected because the word "today" happened to appear in it. Same underlying landmine as the
       // false-win bug this was fixed for elsewhere; using the negation-aware declarativeDaytime() here
       // too closes this specific gap without weakening the check for a real day/time answer.
-      if(TWO_TIME_CHOICE_RE.test(text) && parsed.line && !declarativeDaytime(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line)){
+      const isSingleTimeOffer = DAYTIME_MENTION_RE.test(text) && SINGLE_TIME_OFFER_PHRASE_RE.test(text);
+      if((TWO_TIME_CHOICE_RE.test(text) || isSingleTimeOffer) && parsed.line && !declarativeDaytime(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line)){
         const correctivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") does not actually engage with the scheduling offer the rep just made ("' + text + '") -- it has no actual day/time in it, and it is not a clear decline either. Do not ask a question back, and do not just restate an earlier doubt or complaint. Rewrite the reply so it actually does one of these three things: (1) accepts one of the offered options, (2) counters with a specific day/time you would prefer instead, or (3) clearly declines the appointment outright ("no, I\'m not interested in that"). Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") does not actually engage with the scheduling offer the rep just made ("' + text + '") -- it has no actual day/time in it, and it is not a clear decline either. Do not ask a question back, and do not just restate an earlier doubt or complaint. Rewrite the reply so it actually does one of these three things: (1) accepts the day/time offered, (2) counters with a specific day/time you would prefer instead, or (3) clearly declines the appointment outright ("no, I\'m not interested in that"). Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
         try{
           const retryResult = await sample(correctivePrompt, {modelTier:'default', cache:false});
           const retryParsed = parseReply(retryResult && retryResult.text);
