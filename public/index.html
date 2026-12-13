@@ -498,6 +498,10 @@
   const LOCAL_CREDIBILITY_RE = /\b(down the street|next door|your neighbor|nearby|in the (area|neighborhood)|been (doing|working) (this|here|in)|years? (in|around) (the )?(area|neighborhood)|licensed|insured|\bbbb\b|local (company|crew|team))\b/i;
   const ASSUMPTIVE_NEXT_STEP_RE = /\bi'?ll (go ahead and )?get you\b|\bi'?m going to (go ahead and )?get you\b|\blet'?s get you\b|\bi'?ll (put|pencil) you (down|in)\b|\bi'?ll get (that|this) (scheduled|set up|on the (books|schedule))\b|\bwe'?ll go ahead and\b/i;
   const PHONE_NUMBER_RE = /\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/;
+  // The homeowner AI kept pulling a capitulating rep back into the conversation instead of letting
+  // them leave, no matter how forcefully the prompt said otherwise -- so this one is enforced in code,
+  // not left to the model: if the rep's line matches, we skip the AI call entirely and hard-end the round.
+  const CAPITULATION_RE = /\b(you'?re right|your right)\b[\s\S]{0,40}\bi\s*(?:'ll|will)?\s*(?:should\s*)?(?:just\s*)?(?:leave(?!\s+(?:my|your|a|the)\s*(?:card|number|info|information))|take off|head out|get going|move on|let you be)\b|\bnever\s*mind,?\s*sorry (?:to|for) (?:bother|bothering) you\b|\bsorry (?:to|for) (?:bother|bothering) you,?\s*i\s*(?:'ll|will)?\s*(?:just\s*)?(?:leave(?!\s+(?:my|your|a|the)\s*(?:card|number|info|information))|take off|head out)\b/i;
 
   // Returns an array of {amount, label} point events for one rep line, given which turn number
   // this is in the round (1 = the rep's very first reply to the objection).
@@ -1343,6 +1347,24 @@
     const sc = OBJECTIONS[key];
     const voiceProfile = sc && VOICE_PROFILE[sc.voice];
     awardPointEvents(detectRepPoints(text, repTurnCount[key], voiceProfile && voiceProfile.name));
+
+    if(CAPITULATION_RE.test(text)){
+      // Rep flat-out agreed to give up and leave -- end this immediately and deterministically rather
+      // than asking the model to, since it kept re-engaging instead of letting the round close.
+      const goodbyeLines = ['Okay, take care.', 'Alright, have a good one.', 'Okay -- you too, take care now.'];
+      const line = goodbyeLines[Math.floor(Math.random()*goodbyeLines.length)];
+      moodScore[key] = 4;
+      transcripts[key].push({speaker:'homeowner', text: line, time: elapsed(key), mood: 4});
+      scenarioStatus[key] = 'closed';
+      ended[key] = true;
+      speakLine(key, line, null);
+      transcripts[key].push({speaker:'system', text:'The door closed there. Get your grade below to see what to change, or reset to try again.', loss:true});
+      flashLoss(); playLossTone();
+      renderAll();
+      inputEl.focus();
+      return;
+    }
+
     busy = true; sendBtn.disabled = true;
     const typingRow = bubbleRow('homeowner', '', {typing:true});
     logEl.appendChild(typingRow); main_scroll();
