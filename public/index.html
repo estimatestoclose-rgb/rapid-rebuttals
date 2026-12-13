@@ -547,6 +547,14 @@
   // them leave, no matter how forcefully the prompt said otherwise -- so this one is enforced in code,
   // not left to the model: if the rep's line matches, we skip the AI call entirely and hard-end the round.
   const CAPITULATION_RE = /\b(you'?re right|your right)\b[\s\S]{0,40}\bi\s*(?:'ll|will)?\s*(?:should\s*)?(?:just\s*)?(?:leave(?!\s+(?:my|your|a|the)\s*(?:card|number|info|information))|take off|head out|get going|move on|let you be)\b|\bnever\s*mind,?\s*sorry (?:to|for) (?:bother|bothering) you\b|\bsorry (?:to|for) (?:bother|bothering) you,?\s*i\s*(?:'ll|will)?\s*(?:just\s*)?(?:leave(?!\s+(?:my|your|a|the)\s*(?:card|number|info|information))|take off|head out)\b/i;
+  // Found live: she re-raised "I don't know who you guys are" FOUR separate times across one round,
+  // each time worded just differently enough to dodge the exact-repeat check above, even after the rep
+  // directly gave the company name twice. It eventually resolved, but only on the very last allowed
+  // turn -- one weaker closing line and that round is a loss despite the rep doing everything right
+  // from turn 2 on. This catches the underlying doubt regardless of exact wording, so a SECOND
+  // re-raising (not just a byte-identical repeat) can trigger a correction instead of silently eating
+  // the whole turn budget.
+  const IDENTITY_DOUBT_RE = /\bdo(?:n'?t|\s+not)\b[^.!?]{0,15}\bknow\s+(who|what)\s+you\s+(guys|are|all)\b|\bhave?n'?t\b[^.!?]{0,15}\btold\s+me\b|\bnot\s+sure\s+who\s+you\s+(are|guys\s+are)\b|\bwhat\s+(are|is)\s+you\s+guys\s+about\b|\bwho\s+are\s+you\s+(guys|people)\b/i;
 
   // Returns an array of {amount, label} point events for one rep line, given which turn number
   // this is in the round (1 = the rep's very first reply to the objection).
@@ -1497,6 +1505,24 @@
             result = bounceRetryResult; parsed = bounceRetryParsed;
           }
         } catch(bounceRetryErr){ /* if the retry call fails or still bounces, just keep the original reply */ }
+      }
+
+      // Found live: she re-raised the exact same underlying doubt ("I don't know who you guys are")
+      // four separate times across one round, each phrased just differently enough to dodge the
+      // exact-repeat check further below -- it took the entire turn budget to resolve. If she's already
+      // raised this specific doubt once before (a prior line matched the same pattern) and she's about
+      // to raise it again, that's not a fresh reaction anymore -- force her to actually move on.
+      const priorIdentityDoubtCount = transcripts[key].filter(function(m){ return m.speaker==='homeowner' && IDENTITY_DOUBT_RE.test(m.text); }).length;
+      if(priorIdentityDoubtCount >= 1 && parsed.line && IDENTITY_DOUBT_RE.test(parsed.line)){
+        const identityCorrectivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") raises the same doubt about not knowing who the rep represents that you have ALREADY raised earlier this conversation -- the rep has had at least one real chance to answer it since. A real person does not keep re-litigating a question that has already been answered, even if they are still not fully sold; that reads as not listening, not as healthy skepticism. Rewrite the reply so it actually moves the conversation forward: accept that you now know who they are and respond to the actual offer or ask in front of you, or raise a genuinely NEW and different concern you have not mentioned yet -- never the same identity doubt again. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+        try{
+          const identityRetryResult = await sample(identityCorrectivePrompt, {modelTier:'default', cache:false});
+          const identityRetryParsed = parseReply(identityRetryResult && identityRetryResult.text);
+          if(identityRetryParsed && identityRetryParsed.line && !IDENTITY_DOUBT_RE.test(identityRetryParsed.line)){
+            result = identityRetryResult; parsed = identityRetryParsed;
+          }
+        } catch(identityRetryErr){ /* if the retry call fails or still repeats the doubt, just keep the original reply */ }
       }
 
       // The model kept dodging a concrete scheduling offer ("mornings or afternoons") by asking an
