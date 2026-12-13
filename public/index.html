@@ -1708,6 +1708,7 @@
       points += hardBonus;
       score += points;
       updateLiveScore();
+      showPointToast(points, color.toUpperCase() + ' GRADE' + (hardBonus ? ' + HARD BONUS' : ''));
       let scoreLine = '+' + points + ' points (score: ' + score + ').';
       if(hardBonus) scoreLine += ' Includes the hard mode bonus.';
       text = scoreLine + '\n\n' + text;
