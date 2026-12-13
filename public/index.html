@@ -510,8 +510,21 @@
   const DAYTIME_MENTION_RE = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\btoday\b|\btonight\b|\btomorrow\b|\bthis (morning|afternoon|evening|weekend)\b|\bnext week\b|\b(morning|afternoon|evening|noon)\b|\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\bo'?clock\b/i;
   // Soft, non-committal hedging around an otherwise-real day/time -- "mornings, I guess," "maybe
   // tomorrow" -- signals she hasn't actually committed yet, even though a day/time is technically in
-  // the sentence. Used to stop a hedged line from sealing the round on its own.
+  // the sentence. Used to stop a hedged line from sealing the round on its own, AND to decide whether
+  // an earlier homeowner line counted as a real commitment for the flip-flop guard further down.
   const HEDGE_RE = /\bi guess\b|\bi suppose\b|\bmaybe\b|\bprobably\b|\bi think\b|\bkind of\b|\bsort of\b/i;
+  // Per Martin: "could work" is the same soft-conditional flavor as "I guess"/"maybe" and should block
+  // an immediate win the same way. Kept separate from HEDGE_RE rather than folded into it: it's only
+  // used to judge the rep's CURRENT turn (the downgrade check and the flip-flop guard's current-line
+  // exclusion below), never to decide whether an EARLIER homeowner line counted as a real prior
+  // commitment. That distinction matters -- the real "Just Leave a Card" transcript this flip-flop
+  // guard was built for had her saying "one o'clock tomorrow could work if you're really coming out,"
+  // the rep locked it in, and she wavered at the very end; Martin explicitly wanted that transcript to
+  // win. If "could work" disqualified her EARLIER line too, that exact scenario goes back to a loss.
+  // So: "could work" blocks a win off itself in the moment, but once the rep has actually confirmed it
+  // and she's the one who backslides later, the original "could work" still counts as the real
+  // commitment that earns the win.
+  const CURRENT_LINE_HEDGE_RE = /\bi guess\b|\bi suppose\b|\bmaybe\b|\bprobably\b|\bi think\b|\bkind of\b|\bsort of\b|\bcould work\b/i;
   // An explicit refusal to commit ("I'm not committing to anything today," "before I agree to
   // anything") -- a flat decline, stronger than a hedge. Shared by the downgrade check and the
   // flip-flop upgrade check below so neither one can miss it.
@@ -1478,10 +1491,10 @@
         const hasPhoneEvidence = PHONE_NUMBER_RE.test(wholeConvoSoFar);
         const hasRealLeadEvidence = hasPhoneEvidence || priorHomeownerDeclared || thisLineDeclared;
         if(!hasRealLeadEvidence){ scenarioStatus[key] = 'holding'; }
-        // A hedge word ("I guess," "maybe") attached to the day/time in THIS exact line means she
-        // hasn't really committed yet, even though a time is technically in the sentence -- don't let
-        // that seal the round. The rep needs one more confident, assumptive confirmation first.
-        else if(HEDGE_RE.test(parsed.line) && DAYTIME_MENTION_RE.test(parsed.line)){
+        // A hedge word ("I guess," "maybe," "could work") attached to the day/time in THIS exact line
+        // means she hasn't really committed yet, even though a time is technically in the sentence --
+        // don't let that seal the round. The rep needs one more confident, assumptive confirmation first.
+        else if(CURRENT_LINE_HEDGE_RE.test(parsed.line) && DAYTIME_MENTION_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
         }
         // Found live: a day/time got repeated several times across the conversation, then the final
@@ -1502,7 +1515,7 @@
       // to anything today" got NON_COMMIT_RE-downgraded and STILL got re-promoted, because her only
       // qualifying earlier line was itself hedged ("tomorrow's fine, I guess") -- a hedged "commitment"
       // was never real lead evidence in the first place, so it must not count here either.
-      if(scenarioStatus[key] === 'holding' && parsed.line && !HEDGE_RE.test(parsed.line) && !NON_COMMIT_RE.test(parsed.line)){
+      if(scenarioStatus[key] === 'holding' && parsed.line && !CURRENT_LINE_HEDGE_RE.test(parsed.line) && !NON_COMMIT_RE.test(parsed.line)){
         // Only a REAL, declarative day/time she stated earlier counts here -- not one that only ever
         // showed up inside a question she asked back ("what evening are you thinking?"), and not one
         // that was itself hedged at the time she said it.
