@@ -956,7 +956,6 @@
       renderBrief(); renderLog(); renderGradeAvailability(); renderNextAvailability(); renderHardModeRow(); renderComposer();
     }
     renderBanner(); renderVoiceUI();
-    saveSession();
   }
 
   function buildReplyPrompt(key){
@@ -1339,19 +1338,13 @@
     };
   }
 
-  // --- Session persistence: localStorage instead of Claude's hot-reload snapshot ---
+  // Every page load starts a brand-new session on purpose -- this tool gets used over and
+  // over by reps, so nothing (score, streak, completed badges, grades) should carry over
+  // from a previous visit. Clear out any old session a prior version of this file saved,
+  // so a rep who already has one in their browser doesn't see stale "Completed" badges
+  // or an incorrect all-cleared celebration on their next visit.
   const SESSION_KEY = 'rapidRebuttalsSession';
-  function saveSession(){
-    try{
-      localStorage.setItem(SESSION_KEY, JSON.stringify({screen, current, transcripts, startedAt, scenarioStatus, repTurnCount, ended, grades, completed, sequentialMode, score, streak, bestStreak, micOptedIn}));
-    } catch(e){}
-  }
-  function loadSession(){
-    try{
-      const raw = localStorage.getItem(SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch(e){ return null; }
-  }
+  try{ localStorage.removeItem(SESSION_KEY); } catch(e){}
 
   function boot(){
     if(current){ ensureStarted(current); }
@@ -1395,18 +1388,6 @@
     renderVoiceUI();
   }
 
-  const restored = loadSession();
-  if(restored && restored.transcripts){
-    screen = restored.screen || 'home'; current = restored.current || null; transcripts = restored.transcripts; startedAt = restored.startedAt || startedAt;
-    scenarioStatus = restored.scenarioStatus || scenarioStatus; repTurnCount = restored.repTurnCount || repTurnCount; ended = restored.ended || ended;
-    grades = restored.grades || {};
-    completed = restored.completed || {};
-    sequentialMode = !!restored.sequentialMode;
-    score = restored.score || 0;
-    streak = restored.streak || 0;
-    bestStreak = restored.bestStreak || 0;
-    micOptedIn = !!restored.micOptedIn;
-  }
   boot();
 })();
 </script>
