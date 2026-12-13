@@ -1461,7 +1461,7 @@
       + '\n\nThis is a door-to-door canvassing conversation, not a full sales presentation. The realistic goal is NOT closing a sale on the spot -- it is: ' + sc.resolutionGoal + ' Only mark RESOLVED once that specific goal is actually reached. Showing real signs of opening up without fully reaching it is SOFTENING, not RESOLVED. Per the rules below, any calm, on-topic reply that does not fold still earns SOFTENING even if it does not use the exact technique above or reach that exact goal.'
       + '\n\nField technique a real trainer would teach for this exact objection: ' + sc.technique
       + '\n\n' + rules.join('\n\n')
-      + '\n\nRespond in exactly this three-line format, nothing else, no markdown:\nLINE: <only the words the homeowner would say out loud, one to three sentences>\nSTATUS: <one word, exactly one of HOLDING, SOFTENING, RESOLVED, or CLOSED>\nMOOD: <a single digit from 1 to 5>';
+      + '\n\nRespond in exactly this three-line format, nothing else, no markdown, no reasoning or explanation before or after it:\nLINE: <only the words the homeowner would say out loud, one to three sentences>\nSTATUS: <one word, exactly one of HOLDING, SOFTENING, RESOLVED, or CLOSED>\nMOOD: <a single digit from 1 to 5>';
   }
 
   function parseReply(raw){
@@ -1470,7 +1470,7 @@
     if(m){ return {line: m[1].trim(), status: m[2].toLowerCase(), mood: parseInt(m[3], 10)}; }
     const m2 = raw.match(/LINE:\s*([\s\S]*?)\n\s*STATUS:\s*(HOLDING|SOFTENING|RESOLVED|CLOSED)\s*$/i);
     if(m2){ return {line: m2[1].trim(), status: m2[2].toLowerCase(), mood: null}; }
-    return {line: raw.replace(/^LINE:\s*/i,'').trim() || '...', status: null, mood: null};
+    return {line: raw.replace(/^[\s\S]*?\bLINE:\s*/i,'').trim() || '...', status: null, mood: null};
   }
 
   function analyzeRepText(key){
@@ -1599,7 +1599,7 @@
       // happens to list.
       if(HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line || '')){
         const bounceCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the REP what time or day works for HIM -- that hands the scheduling logistics back to the canvasser, which a real homeowner who is still being sold to does not do. Rewrite the reply so YOU are the one responding to a scheduling ask, not making one: accept a specific time if one was offered, counter with a specific day/time of your own that works for you, ask a real clarifying question about something other than scheduling (who is coming, what it costs, how long it takes), or decline. Never ask the rep what is convenient for them. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the REP what time or day works for HIM -- that hands the scheduling logistics back to the canvasser, which a real homeowner who is still being sold to does not do. Rewrite the reply so YOU are the one responding to a scheduling ask, not making one: accept a specific time if one was offered, counter with a specific day/time of your own that works for you, ask a real clarifying question about something other than scheduling (who is coming, what it costs, how long it takes), or decline. Never ask the rep what is convenient for them. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const bounceRetryResult = await sample(bounceCorrectivePrompt, {modelTier:'default', cache:false});
           const bounceRetryParsed = parseReply(bounceRetryResult && bounceRetryResult.text);
@@ -1614,7 +1614,7 @@
       // elsewhere -- this specifically catches her asking for the rep's name, which is backwards.
       if(ASKS_REP_NAME_RE.test(parsed.line || '')){
         const nameBounceCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the rep for THEIR name -- a real homeowner being sold to does not solicit the canvasser\'s name like she\'s the one taking down his information. Rewrite the reply without asking for the rep\'s name anywhere in it -- react to whatever the rep actually said instead. You may still give your OWN name if the rep directly asked for it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the rep for THEIR name -- a real homeowner being sold to does not solicit the canvasser\'s name like she\'s the one taking down his information. Rewrite the reply without asking for the rep\'s name anywhere in it -- react to whatever the rep actually said instead. You may still give your OWN name if the rep directly asked for it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const nameBounceRetryResult = await sample(nameBounceCorrectivePrompt, {modelTier:'default', cache:false});
           const nameBounceRetryParsed = parseReply(nameBounceRetryResult && nameBounceRetryResult.text);
@@ -1639,7 +1639,7 @@
       });
       if(!schedulingAlreadyRaised && parsed.line && declarativeDaytime(parsed.line)){
         const volunteerCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") names or offers a specific day/time, but nothing in this conversation so far -- including the rep\'s current line ("' + text + '") -- has raised scheduling, an appointment, or a visit at all yet. A real homeowner does not jump ahead and offer a day/time out of nowhere before the rep has even brought up a visit. Rewrite the reply so it reacts to what the rep actually said, with no day or time named anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") names or offers a specific day/time, but nothing in this conversation so far -- including the rep\'s current line ("' + text + '") -- has raised scheduling, an appointment, or a visit at all yet. A real homeowner does not jump ahead and offer a day/time out of nowhere before the rep has even brought up a visit. Rewrite the reply so it reacts to what the rep actually said, with no day or time named anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const volunteerRetryResult = await sample(volunteerCorrectivePrompt, {modelTier:'default', cache:false});
           const volunteerRetryParsed = parseReply(volunteerRetryResult && volunteerRetryResult.text);
@@ -1658,7 +1658,7 @@
       const clockTimeAlreadyEstablished = transcripts[key].some(function(m){ return CLOCK_TIME_RE.test(m.text); });
       if(!clockTimeAlreadyEstablished && parsed.line && CLOCK_TIME_RE.test(parsed.line) && !CLOCK_TIME_RE.test(text)){
         const clockTimeCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") states a specific clock time, but neither you nor the rep has named an actual hour anywhere in this conversation yet -- the rep\'s current line ("' + text + '") didn\'t offer one either. Picking or countering with a DAY of your own is fine, but you must never be the one who comes up with the exact hour -- leave it general (a day, or a part of the day like morning/afternoon/evening is fine) and let the rep be the one who proposes or locks the specific time. Rewrite the reply with no specific clock time (no "9," "2pm," "noon," etc.) anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") states a specific clock time, but neither you nor the rep has named an actual hour anywhere in this conversation yet -- the rep\'s current line ("' + text + '") didn\'t offer one either. Picking or countering with a DAY of your own is fine, but you must never be the one who comes up with the exact hour -- leave it general (a day, or a part of the day like morning/afternoon/evening is fine) and let the rep be the one who proposes or locks the specific time. Rewrite the reply with no specific clock time (no "9," "2pm," "noon," etc.) anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const clockTimeRetryResult = await sample(clockTimeCorrectivePrompt, {modelTier:'default', cache:false});
           const clockTimeRetryParsed = parseReply(clockTimeRetryResult && clockTimeRetryResult.text);
@@ -1696,8 +1696,8 @@
           const checkText = ((checkResult && checkResult.text) || '').trim().toUpperCase();
           if(checkText.indexOf('IGNORED') !== -1){
             const nonAnswerCorrectivePrompt = buildReplyPrompt(key) + (repGaveConcreteProof
-              ? ('\n\nCORRECTION REQUIRED: the rep just gave you a specific, concrete piece of proof or detail ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually engage with it -- it ignores it, restates an old doubt without reference to it, or raises a brand new unrelated concern instead. Rewrite the reply so it actually acknowledges that specific detail the rep just gave you, even briefly and even while you can still stay appropriately skeptical overall -- do not pretend it was never said. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.')
-              : ('\n\nCORRECTION REQUIRED: the rep just asked you a direct, specific question ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually answer it -- it ignores the question, answers something else instead, or just restates an earlier point. Rewrite the reply so it actually gives a real, specific answer to that exact question, even briefly and even while you can still stay appropriately skeptical overall. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.'));
+              ? ('\n\nCORRECTION REQUIRED: the rep just gave you a specific, concrete piece of proof or detail ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually engage with it -- it ignores it, restates an old doubt without reference to it, or raises a brand new unrelated concern instead. Rewrite the reply so it actually acknowledges that specific detail the rep just gave you, even briefly and even while you can still stay appropriately skeptical overall -- do not pretend it was never said. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.')
+              : ('\n\nCORRECTION REQUIRED: the rep just asked you a direct, specific question ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually answer it -- it ignores the question, answers something else instead, or just restates an earlier point. Rewrite the reply so it actually gives a real, specific answer to that exact question, even briefly and even while you can still stay appropriately skeptical overall. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.'));
             try{
               const nonAnswerRetryResult = await sample(nonAnswerCorrectivePrompt, {modelTier:'default', cache:false});
               const nonAnswerRetryParsed = parseReply(nonAnswerRetryResult && nonAnswerRetryResult.text);
@@ -1717,7 +1717,7 @@
       const priorIdentityDoubtCount = transcripts[key].filter(function(m){ return m.speaker==='homeowner' && IDENTITY_DOUBT_RE.test(m.text); }).length;
       if(priorIdentityDoubtCount >= 1 && parsed.line && IDENTITY_DOUBT_RE.test(parsed.line)){
         const identityCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") raises the same doubt about not knowing who the rep represents that you have ALREADY raised earlier this conversation -- the rep has had at least one real chance to answer it since. A real person does not keep re-litigating a question that has already been answered, even if they are still not fully sold; that reads as not listening, not as healthy skepticism. Rewrite the reply so it actually moves the conversation forward: accept that you now know who they are and respond to the actual offer or ask in front of you, or raise a genuinely NEW and different concern you have not mentioned yet -- never the same identity doubt again. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") raises the same doubt about not knowing who the rep represents that you have ALREADY raised earlier this conversation -- the rep has had at least one real chance to answer it since. A real person does not keep re-litigating a question that has already been answered, even if they are still not fully sold; that reads as not listening, not as healthy skepticism. Rewrite the reply so it actually moves the conversation forward: accept that you now know who they are and respond to the actual offer or ask in front of you, or raise a genuinely NEW and different concern you have not mentioned yet -- never the same identity doubt again. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const identityRetryResult = await sample(identityCorrectivePrompt, {modelTier:'default', cache:false});
           const identityRetryParsed = parseReply(identityRetryResult && identityRetryResult.text);
@@ -1741,7 +1741,7 @@
       const isSingleTimeOffer = DAYTIME_MENTION_RE.test(text) && SINGLE_TIME_OFFER_PHRASE_RE.test(text);
       if((TWO_TIME_CHOICE_RE.test(text) || isSingleTimeOffer) && parsed.line && !declarativeDaytime(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line)){
         const correctivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") does not actually engage with the scheduling offer the rep just made ("' + text + '") -- it has no actual day/time in it, and it is not a clear decline either. Do not ask a question back, and do not just restate an earlier doubt or complaint. Rewrite the reply so it actually does one of these three things: (1) accepts the day/time offered, (2) counters with a specific day/time you would prefer instead, or (3) clearly declines the appointment outright ("no, I\'m not interested in that"). Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") does not actually engage with the scheduling offer the rep just made ("' + text + '") -- it has no actual day/time in it, and it is not a clear decline either. Do not ask a question back, and do not just restate an earlier doubt or complaint. Rewrite the reply so it actually does one of these three things: (1) accepts the day/time offered, (2) counters with a specific day/time you would prefer instead, or (3) clearly declines the appointment outright ("no, I\'m not interested in that"). Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const retryResult = await sample(correctivePrompt, {modelTier:'default', cache:false});
           const retryParsed = parseReply(retryResult && retryResult.text);
@@ -1759,7 +1759,7 @@
       const lastHomeownerLine = priorHomeownerMsgs.length ? priorHomeownerMsgs[priorHomeownerMsgs.length-1].text : null;
       if(lastHomeownerLine && parsed.line && isNearRepeat(parsed.line, lastHomeownerLine)){
         const repeatCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") is the same thing you already said last turn ("' + lastHomeownerLine + '"), word for word or close enough that it reads as the identical sentence again. A real person never says the literal same thing twice in a row, no matter how firm their position is. The rep\'s most recent line was: "' + text + '" -- react to THAT specifically, in clearly different words than last time. If you were already leaning toward agreeing, this is the turn to actually confirm it without a hedge. If you are still not sold, raise your real concern from a different angle or with more specific detail, never your own previous sentence again. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") is the same thing you already said last turn ("' + lastHomeownerLine + '"), word for word or close enough that it reads as the identical sentence again. A real person never says the literal same thing twice in a row, no matter how firm their position is. The rep\'s most recent line was: "' + text + '" -- react to THAT specifically, in clearly different words than last time. If you were already leaning toward agreeing, this is the turn to actually confirm it without a hedge. If you are still not sold, raise your real concern from a different angle or with more specific detail, never your own previous sentence again. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const repeatRetryResult = await sample(repeatCorrectivePrompt, {modelTier:'default', cache:false});
           const repeatRetryParsed = parseReply(repeatRetryResult && repeatRetryResult.text);
@@ -1785,7 +1785,7 @@
           const semRepeatCheckText = ((semRepeatCheckResult && semRepeatCheckResult.text) || '').trim().toUpperCase();
           if(semRepeatCheckText.indexOf('SAME') !== -1){
             const semRepeatCorrectivePrompt = buildReplyPrompt(key)
-              + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") makes substantively the same point as your own previous line ("' + lastHomeownerLine + '"), just reworded -- no real new information, no actual movement. A real person does not keep restating the identical stance in slightly different words turn after turn. The rep\'s most recent line was: "' + text + '" -- actually move the conversation forward: if you were already leaning toward agreeing, confirm it without a hedge now; if you are still not sold, raise a genuinely different, more specific concern, or give a real answer to something new. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+              + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") makes substantively the same point as your own previous line ("' + lastHomeownerLine + '"), just reworded -- no real new information, no actual movement. A real person does not keep restating the identical stance in slightly different words turn after turn. The rep\'s most recent line was: "' + text + '" -- actually move the conversation forward: if you were already leaning toward agreeing, confirm it without a hedge now; if you are still not sold, raise a genuinely different, more specific concern, or give a real answer to something new. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
             try{
               const semRepeatRetryResult = await sample(semRepeatCorrectivePrompt, {modelTier:'default', cache:false});
               const semRepeatRetryParsed = parseReply(semRepeatRetryResult && semRepeatRetryResult.text);
@@ -1808,7 +1808,7 @@
         const alreadyGaveName = transcripts[key].some(function(m){ return m.speaker==='homeowner' && selfIntroRe.test(m.text); });
         if(alreadyGaveName && selfIntroRe.test(parsed.line)){
           const introCorrectivePrompt = buildReplyPrompt(key)
-            + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") introduces yourself again ("' + voiceProfile.name + '\'s the name" or similar), but you already gave your name earlier in this same conversation -- a real person does not reintroduce themselves a second time. Rewrite the reply with the same meaning but without naming yourself again anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+            + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") introduces yourself again ("' + voiceProfile.name + '\'s the name" or similar), but you already gave your name earlier in this same conversation -- a real person does not reintroduce themselves a second time. Rewrite the reply with the same meaning but without naming yourself again anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
           try{
             const introRetryResult = await sample(introCorrectivePrompt, {modelTier:'default', cache:false});
             const introRetryParsed = parseReply(introRetryResult && introRetryResult.text);
