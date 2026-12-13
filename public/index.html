@@ -1838,6 +1838,26 @@
         else if(STALL_DEFER_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
         }
+        // Final semantic backstop. Every check above is lexical (a regex looking for a specific phrase),
+        // and this exact failure mode -- a day/time word technically appearing in a sentence that is
+        // actually "we'll look the quote over and decide later," not a locked visit -- keeps surfacing in
+        // a new paraphrase regex can't anticipate. Found live twice in one session: "leave me something
+        // written up... we can look it over together tonight and I'll tell you what we decide" won
+        // outright because "tonight" and "o'clock" appeared in the sentence, even though nothing was
+        // actually locked in. Rather than continuing to enumerate phrasings one at a time, ask the model
+        // directly, once, whether THIS specific line is a genuinely finished commitment or a disguised
+        // stall -- only runs if the line survived every lexical check above, so it's a last check, not a
+        // replacement for them.
+        if((scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved') && parsed.line){
+          try{
+            const lockCheckPrompt = 'A door-to-door sales rep is practicing objection handling. The homeowner just said: "' + parsed.line + '"\n\nA real WIN here requires either (a) a specific day/time for an in-person visit that is treated as ALREADY SET -- not pending her decision afterward -- or (b) her own phone number/contact info being handed to the rep as a direct next step. Does the line above represent a genuinely locked, finished commitment like that, or is it actually a stall -- leaving something (a quote, a brochure, information) for her to look over and decide on her own time later, a vague promise to decide afterward, or similar -- even if a day or time word appears somewhere in the sentence? Answer with exactly one word: LOCKED or STALL.';
+            const lockCheckResult = await sample(lockCheckPrompt, {modelTier:'default', cache:false});
+            const lockCheckText = ((lockCheckResult && lockCheckResult.text) || '').trim().toUpperCase();
+            if(lockCheckText.indexOf('STALL') !== -1){
+              scenarioStatus[key] = 'holding';
+            }
+          } catch(lockCheckErr){ /* if the check call fails, don't block a real win over a transient error */ }
+        }
       }
       // Other direction too: if SHE already named a day/time earlier in this round and the rep's
       // current line is clearly trying to confirm/lock that same kind of slot, don't let a sudden
