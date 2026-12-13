@@ -550,6 +550,26 @@
     return DAYTIME_MENTION_RE.test(statementPart);
   }
 
+  // Used to catch the homeowner model repeating her own prior line almost verbatim -- an explicit,
+  // forceful prompt rule already bans this (including "extra force" right after a scheduling offer),
+  // and it still happened live: found real, four replies in a row that were the identical sentence or
+  // a trimmed-down subset of it ("Friday at two could work, I guess...right?" four times straight, no
+  // matter how the rep varied his confirmation), running the round out of turns for a LOSS despite the
+  // rep doing everything right. Same lesson as everywhere else in this file -- when a forceful prompt
+  // rule keeps failing, stop rewriting it and catch it in code instead.
+  function normalizeForRepeat(s){
+    return (s || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
+  }
+  function isNearRepeat(a, b){
+    const na = normalizeForRepeat(a), nb = normalizeForRepeat(b);
+    if(!na || !nb) return false;
+    if(na === nb) return true;
+    // Catches a shortened/truncated restatement of the same sentence ("...I guess." vs the longer
+    // version with the follow-up question tacked on) -- not just byte-identical repeats.
+    if(na.length >= 15 && nb.length >= 15 && (na.indexOf(nb) !== -1 || nb.indexOf(na) !== -1)) return true;
+    return false;
+  }
+
   function detectRepPoints(line, turnNumber, homeownerName){
     const events = [];
     const trimmed = (line || '').trim();
@@ -1455,6 +1475,26 @@
           const retryParsed = parseReply(retryResult && retryResult.text);
           if(retryParsed && retryParsed.line){ result = retryResult; parsed = retryParsed; }
         } catch(retryErr){ /* if the retry call fails for any reason, just keep the original reply */ }
+      }
+
+      // Found live: the model got stuck repeating her own line almost verbatim turn after turn no
+      // matter how the rep varied his confirmation -- four replies straight were the identical
+      // sentence or a trimmed subset of it, and the round ran out of turns for a LOSS despite the rep
+      // doing everything right. The prompt already has an explicit, forceful rule against this
+      // (including "extra force" right after a scheduling offer) and it still happened, so this is a
+      // one-shot corrective retry, same pattern as the scheduling-offer fix above.
+      const priorHomeownerMsgs = transcripts[key].filter(function(m){ return m.speaker==='homeowner'; });
+      const lastHomeownerLine = priorHomeownerMsgs.length ? priorHomeownerMsgs[priorHomeownerMsgs.length-1].text : null;
+      if(lastHomeownerLine && parsed.line && isNearRepeat(parsed.line, lastHomeownerLine)){
+        const repeatCorrectivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") is the same thing you already said last turn ("' + lastHomeownerLine + '"), word for word or close enough that it reads as the identical sentence again. A real person never says the literal same thing twice in a row, no matter how firm their position is. The rep\'s most recent line was: "' + text + '" -- react to THAT specifically, in clearly different words than last time. If you were already leaning toward agreeing, this is the turn to actually confirm it without a hedge. If you are still not sold, raise your real concern from a different angle or with more specific detail, never your own previous sentence again. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else.';
+        try{
+          const repeatRetryResult = await sample(repeatCorrectivePrompt, {modelTier:'default', cache:false});
+          const repeatRetryParsed = parseReply(repeatRetryResult && repeatRetryResult.text);
+          if(repeatRetryParsed && repeatRetryParsed.line && !isNearRepeat(repeatRetryParsed.line, lastHomeownerLine)){
+            result = repeatRetryResult; parsed = repeatRetryParsed;
+          }
+        } catch(repeatRetryErr){ /* if the retry call fails or still repeats, just keep the original reply */ }
       }
 
       typingRow.remove();
