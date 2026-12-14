@@ -658,7 +658,19 @@
   // take a look?") still counts as opening the door to scheduling. Used alongside DAYTIME_MENTION_RE and
   // TWO_TIME_CHOICE_RE below to decide whether a day/time appearing in the homeowner's own reply was
   // actually prompted by the rep, or whether she is the one originating it out of nowhere.
-  const REP_SCHEDULING_PROMPT_RE = /\bschedul|\bappointment\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b|\bwhat (day|time|evening|morning|afternoon)\b/i;
+  // Broadened after a live miss: "...so when are you actually free this week?" slipped through entirely
+  // -- it names no day/time (so mentionsOwnDaytime doesn't catch it) and doesn't match "when works/would
+  // work/is good" (so the original version of this regex didn't either). Added "when/what time (are
+  // you|you're|r you) free/available" and "do you have (any )?time/availability" as their own general
+  // scheduling-availability asks, the same concept as "what works" or "good time" just phrased around
+  // being free/available instead.
+  // Broadened again after a second live miss in the same sweep: "What do you need from me to get
+  // someone out here to actually look?" also slipped through -- "get someone out here" isn't "come
+  // out" (no "come") and isn't "send someone" (no "send"), and "actually look" isn't "take a look".
+  // Added a general "get (someone/somebody/a rep/a guy/a crew) (out/over/out here)" pattern and a
+  // general "get someone to (come/look/check/take a look)" pattern to cover this phrasing family
+  // without chasing every individual wording of the same "have a person physically show up" idea.
+  const REP_SCHEDULING_PROMPT_RE = /\bschedul|\bappointment\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget\s+(someone|somebody|a\s+(rep|guy|crew))\s+(out|over)\b|\bget\s+(someone|somebody|a\s+(rep|guy|crew))\s+to\s+(come|look|check|take\s+a\s+look)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b|\bwhat (day|time|evening|morning|afternoon)\b|\b(when|what time)\s+(are\s+you|you'?re|r\s+you)[^.!?]{0,15}\b(free|available)\b|\b(are|r)\s+you[^.!?]{0,15}\b(free|available)\b|\bdo\s+you\s+have\s+(any\s+)?(time|availability)\b/i;
   // Found live: a round where the rep only ever offered a day ("tomorrow or Saturday," no hour), and
   // she was the one who eventually invented an exact hour ("put me down for nine") that neither side
   // had said anywhere before -- a day-of-week counter-offer is normal, real negotiation, but conjuring
@@ -1744,7 +1756,23 @@
       function introducesSchedulingConcept(line){
         return !!line && (mentionsOwnDaytime(line) || REP_SCHEDULING_PROMPT_RE.test(line) || TWO_TIME_CHOICE_RE.test(line));
       }
-      if(!schedulingAlreadyRaised && parsed.line && introducesSchedulingConcept(parsed.line)){
+      // Regex gate caught three different real phrasings of "get a person to physically show up" in a
+      // single testing pass ("what day works for you", "when are you actually free", "get someone out
+      // here to actually look") before being broadened each time -- the same "regex can't keep up with
+      // paraphrasing" problem as the SAME/ADVANCING repeat check elsewhere in this file. Rather than keep
+      // patching the regex one wording at a time, add a semantic backstop that only runs when the regex
+      // path didn't already catch it (so it never double-fires and costs nothing on the common case),
+      // the same scoping the repeat check uses against isNearRepeat.
+      let volunteeredScheduling = !!parsed.line && introducesSchedulingConcept(parsed.line);
+      if(!schedulingAlreadyRaised && parsed.line && !volunteeredScheduling){
+        try{
+          const semVolunteerCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nNeither the rep nor the homeowner has raised scheduling, a visit, an appointment, or a free estimate anywhere in this conversation yet.\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes this reply, in any way, initiate or move toward getting someone to physically come look at, inspect, or work on something -- proposing a visit, asking what it would take to set one up, offering to exchange contact information for that purpose, asking about anyone\'s availability, or anything similar -- even with no specific day or time named and even if it is phrased as a question? Answer YES only if the homeowner\'s reply is the one introducing this idea. If it only expresses a general need, worry, or curiosity without moving toward actually arranging anything, answer NO. Answer with exactly one word: YES or NO.';
+          const semVolunteerCheckResult = await sample(semVolunteerCheckPrompt, {modelTier:'default', cache:false});
+          const semVolunteerCheckText = ((semVolunteerCheckResult && semVolunteerCheckResult.text) || '').trim().toUpperCase();
+          if(semVolunteerCheckText.indexOf('YES') !== -1){ volunteeredScheduling = true; }
+        } catch(semVolunteerCheckErr){ /* if the check call fails, just keep the original reply */ }
+      }
+      if(!schedulingAlreadyRaised && parsed.line && volunteeredScheduling){
         const volunteerCorrectivePrompt = buildReplyPrompt(key)
           + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") brings up a day/time, a visit, an appointment, or a free estimate, but nothing in this conversation so far -- including the rep\'s current line ("' + text + '") -- has raised scheduling, an appointment, or a visit at all yet. A real homeowner does not jump ahead and bring any of that up out of nowhere, whether stating it or asking about it, before the rep has even brought up a visit. Rewrite the reply so it reacts to what the rep actually said, with no day, time, visit, appointment, or estimate mentioned anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
@@ -1752,8 +1780,38 @@
           const volunteerRetryParsed = parseReply(volunteerRetryResult && volunteerRetryResult.text);
           if(volunteerRetryParsed && volunteerRetryParsed.line && !introducesSchedulingConcept(volunteerRetryParsed.line)){
             result = volunteerRetryResult; parsed = volunteerRetryParsed;
+          } else {
+            // Found live: offering to leave a card (no day/time/visit named by the rep at all) still
+            // pulled a reply ending "...so when are you actually free this week?" out of the model --
+            // the pull toward self-scheduling is strong enough here that ONE corrective retry isn't a
+            // reliable guarantee, the same "one retry can still fail" shape as the rep-name-ask bounce
+            // above. Try again once more with a sharper, more explicit prompt before falling back to a
+            // deterministic strip, same escalation pattern used there.
+            const volunteerRetry2Source = (volunteerRetryParsed && volunteerRetryParsed.line) || parsed.line;
+            const volunteerCorrective2Prompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: your last attempt ("' + volunteerRetry2Source + '") STILL brings up a day, time, visit, appointment, or estimate, even though neither you nor the rep has had the rep actually raise any of that yet. This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to the rep\'s current line ("' + text + '"), with absolutely no day, time, visit, appointment, estimate, or request for the rep\'s availability anywhere in it, even phrased as a question. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+            try{
+              const volunteerRetry2Result = await sample(volunteerCorrective2Prompt, {modelTier:'default', cache:false});
+              const volunteerRetry2Parsed = parseReply(volunteerRetry2Result && volunteerRetry2Result.text);
+              if(volunteerRetry2Parsed && volunteerRetry2Parsed.line && !introducesSchedulingConcept(volunteerRetry2Parsed.line)){
+                result = volunteerRetry2Result; parsed = volunteerRetry2Parsed;
+              } else {
+                // Both AI attempts still volunteered it -- rather than trust a third model call, try to
+                // salvage the reply deterministically by dropping just the offending clause (splitting on
+                // sentence boundaries AND on ", so/but/and " joins, since the fabricated ask is often
+                // tacked onto an otherwise-fine sentence with a conjunction rather than being its own
+                // sentence -- "...that'd be different, so when are you actually free this week?" is one
+                // sentence, not two). If nothing salvageable remains, fall back to a short, safe, generic
+                // line so the scheduling ask never reaches the transcript regardless of how both retries went.
+                const fallbackSource = (volunteerRetry2Parsed && volunteerRetry2Parsed.line) || volunteerRetry2Source;
+                const clauses = fallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+                const keptClauses = clauses.filter(function(clause){ return clause.trim() && !introducesSchedulingConcept(clause); });
+                const strippedLine = keptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+                parsed = Object.assign({}, parsed, { line: strippedLine || "I hear you, but I'm still not sure about moving forward with this." });
+              }
+            } catch(volunteerRetry2Err){ /* if the second retry call fails, fall through with whatever we have */ }
           }
-        } catch(volunteerRetryErr){ /* if the retry call fails or still volunteers one, just keep the original reply */ }
+        } catch(volunteerRetryErr){ /* if the retry call fails, leave the original reply -- the else branch above only runs for a successful-but-still-bad retry */ }
       }
 
       // Found live: once a DAY was already on the table (the rep offered "tomorrow or Saturday," she
