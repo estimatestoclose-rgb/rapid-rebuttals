@@ -708,6 +708,23 @@
     return DAYTIME_MENTION_RE.test(scrubbed);
   }
 
+  // Found live, full-flow sweep 2026-12-14: a rep hedge line like "no pressure to compare today" or
+  // "I won't push you today" uses "today" as plain filler (meaning "right now"), not as an actual
+  // scheduling reference -- but it still satisfied DAYTIME_MENTION_RE, which silently marked the rep as
+  // having "already named a day/time" for the rest of the round. That quietly disabled BOTH the
+  // invented-day/time correction (repEverNamedDaytime below) and the schedulingAlreadyRaised gate on the
+  // volunteer-scheduling backstop, letting the homeowner later invent "tomorrow morning" completely
+  // unguarded. Every other DAYTIME_MENTION_RE word (a day of the week, tomorrow, tonight, this
+  // weekend/next week, morning/afternoon/evening/noon, a clock time) is a far more reliable signal that
+  // a day/time is actually being discussed -- "today" alone is uniquely overloaded as casual filler, so
+  // only it gets scrubbed here. Deliberately narrower than mentionsOwnDaytime/NEGATED_DAYTIME_RE (which
+  // exist to catch the HOMEOWNER's commitments and are tuned for that job) -- this is only used to judge
+  // whether the REP has genuinely raised a day/time.
+  function repGenuinelyNamedDaytime(text){
+    if(!text) return false;
+    return DAYTIME_MENTION_RE.test(text.replace(/\btoday\b/gi, ' '));
+  }
+
   // Used to catch the homeowner model repeating her own prior line almost verbatim -- an explicit,
   // forceful prompt rule already bans this (including "extra force" right after a scheduling offer),
   // and it still happened live: found real, four replies in a row that were the identical sentence or
@@ -1746,7 +1763,13 @@
       // been raised. REP_SCHEDULING_PROMPT_RE and TWO_TIME_CHOICE_RE below still catch a genuine
       // scheduling question/offer with no day/time named.
       const schedulingAlreadyRaised = transcripts[key].some(function(m){
-        return m.speaker !== 'system' && (mentionsOwnDaytime(m.text) || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text));
+        if(m.speaker === 'system') return false;
+        // Rep lines use the stricter repGenuinelyNamedDaytime (see its definition) so a filler "today"
+        // ("no pressure to compare today") doesn't falsely mark scheduling as already raised -- found
+        // live, this silently defeated the volunteer-scheduling backstop for the rest of the round.
+        // Homeowner lines keep the original mentionsOwnDaytime, unchanged.
+        const daytimeHit = m.speaker === 'rep' ? repGenuinelyNamedDaytime(m.text) : mentionsOwnDaytime(m.text);
+        return daytimeHit || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text);
       });
       // Found live: this check used to only fire on an actual day/time word (mentionsOwnDaytime), but
       // she volunteered the whole IDEA of a visit with no day/time attached -- "if you can come out and
@@ -1907,7 +1930,7 @@
       // phrased as a question ("would Thursday around then work?") once the rep stuck to asking
       // questions only, and declarativeDaytime() would have let that slide right through.
       if(parsed.line && mentionsOwnDaytime(parsed.line)){
-        const repEverNamedDaytime = transcripts[key].filter(function(m){ return m.speaker==='rep'; }).some(function(m){ return DAYTIME_MENTION_RE.test(m.text); });
+        const repEverNamedDaytime = transcripts[key].filter(function(m){ return m.speaker==='rep'; }).some(function(m){ return repGenuinelyNamedDaytime(m.text); });
         if(!repEverNamedDaytime){
           // Found live, full-flow sweep 2026-12-14: this retry used to be accepted unconditionally --
           // unlike every other corrective block in this file, it never checked whether the retry
