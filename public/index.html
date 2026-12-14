@@ -1718,7 +1718,24 @@
       // new phrasing ("what time would work for you?") that wasn't one of the banned examples and slid
       // right through. A pattern match catches any phrasing of this, not just the three the prompt
       // happens to list.
-      if(HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line || '')){
+      // Found live 2026-12-14, repeatedly, across a full 9-objection sweep: this regex has now missed
+      // four distinct real phrasings in a row ("what did you have in mind for timing, if you're coming
+      // out to take a look?" was the latest, found immediately after broadening the regex to catch the
+      // previous three). The model keeps inventing new ways to hand scheduling back to the rep faster
+      // than a hand-written pattern list can keep up with. Rather than keep playing whack-a-mole, add a
+      // cheap semantic backstop: only pay for the extra call when the regex missed AND the line actually
+      // asks something (a non-question can't be a scheduling-bounce question), same gating style as the
+      // other semantic checks in this file (re-raise, fabrication).
+      let bounceTriggered = HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line || '');
+      if(!bounceTriggered && parsed.line && /\?/.test(parsed.line)){
+        try{
+          const bounceSemanticPrompt = 'A door-to-door sales rep is selling a free home-improvement estimate visit to a homeowner. The rep\'s last line was:\n"' + text + '"\n\nThe homeowner is about to reply with this line:\n"' + parsed.line + '"\n\nDoes the homeowner\'s line ask the REP what day, time, or timing works for HIM, is convenient for him, or he has in mind -- i.e. does it hand the scheduling decision back to the rep instead of the homeowner deciding or clearly answering herself? This counts even if "time" or "day" is phrased loosely (e.g. "what did you have in mind for timing"). Answer with exactly one word, nothing else: BOUNCE if it asks the rep to supply or decide a day/time/timing, or NORMAL if it does not.';
+          const bounceSemanticResult = await sample(bounceSemanticPrompt, {modelTier:'default', cache:false});
+          const bounceSemanticText = ((bounceSemanticResult && bounceSemanticResult.text) || '').trim().toUpperCase();
+          if(bounceSemanticText.indexOf('BOUNCE') !== -1){ bounceTriggered = true; }
+        } catch(bounceSemanticErr){ /* if the classifier call fails, fall back to the regex-only result rather than blocking the turn */ }
+      }
+      if(bounceTriggered){
         // Found live 2026-12-14: this used to be a single retry with no guaranteed fallback -- if the
         // retry's network call failed, or it still bounced, the original bounce shipped uncorrected.
         // Same retry -> sharper retry -> deterministic-fallback escalation as the invented-time and
@@ -2667,7 +2684,7 @@
       const hints = wantFemale ? FEMALE_HINTS : MALE_HINTS;
       const oppositeHints = wantFemale ? MALE_HINTS : FEMALE_HINTS;
       const byHint = voices.find(v => hints.some(h => v.name.toLowerCase().includes(h)));
-      if(byHint) return byHint;
+      if(byHint) return { voice: byHint, hintMatched: true };
       // Found live (reported by Martin): on mobile, the device's actual English voice list often has
       // no name matching either hint list at all -- every persona then silently fell back to the exact
       // same voices[0], which happens to be one gender, so any avatar drawn as the OTHER gender played
@@ -2681,7 +2698,7 @@
       const notOpposite = voices.filter(v => !oppositeHints.some(h => v.name.toLowerCase().includes(h)));
       const pool = notOpposite.length ? notOpposite : voices;
       const idx = wantFemale ? 0 : (pool.length - 1);
-      return pool[idx];
+      return { voice: pool[idx], hintMatched: false };
     }
     let currentUtterance = null;
     return {
@@ -2692,8 +2709,22 @@
           const params = VOICE_PARAMS[(opts && opts.voice)] || {};
           if(params.pitch) u.pitch = params.pitch;
           if(params.rate) u.rate = params.rate;
-          const v = pickVoiceFor(opts && opts.voice);
-          if(v) u.voice = v;
+          const picked = pickVoiceFor(opts && opts.voice);
+          if(picked.voice) u.voice = picked.voice;
+          // Found live (reported by Martin, phone): "buttery"/Frank -- the app's ONLY male persona --
+          // came out in a female-sounding voice across every objection that uses it, while the female
+          // personas sounded correct. Root cause: on a phone with no real male-hinted English voice at
+          // all, every persona falls back to the exact same single/generic voice (the two-part fix
+          // above already keeps that fallback consistent, it just can't invent a male voice that isn't
+          // there). Since the female personas already sound right by coincidence, Frank is the only one
+          // left exposed. A normal pitch drop (0.85) isn't enough of a gap to read as male against that
+          // same base voice, so when no real male-hinted voice was found at all, push the pitch/rate
+          // down harder specifically for the male persona -- the only lever left to make it audibly
+          // distinct. Devices that DO expose a real male voice are untouched (hintMatched stays true).
+          if(!picked.hintMatched && params.genderHint === 'male'){
+            u.pitch = Math.max(0, (params.pitch || 1) - 0.35);
+            u.rate = Math.max(0.1, (params.rate || 1) - 0.05);
+          }
           currentUtterance = u;
           u.onend = ()=> resolve();
           u.onerror = ()=> resolve(); // never hang the game on a TTS failure
