@@ -2296,6 +2296,37 @@
           parsed.line = trimmed + (/[.?!]$/.test(trimmed) ? '' : '.') + ' I\'m ' + voiceProfile.name + '.';
         }
       }
+      // FINAL SAFETY NET, found live 2026-12-14: the invented-day/time and household-availability leak
+      // checks above both run ONCE, early in this function. Everything below them -- the scheduling-offer
+      // engagement check, the accepted-vs-proposed self-scheduling check, the second-decline-forcing
+      // check, the info-dump check, the re-raise check, the fabrication check, the repetition check, the
+      // self-intro check -- can EACH call sample() again and swap in a brand-new line of its own, and NONE
+      // of them re-validate against the two leak patterns. Confirmed live: "...with my husband home
+      // Thursday around six" and, in the same sweep, "Mornings... since my wife's usually home then"
+      // both passed their EARLIER checks cleanly (because the model's first-attempt line didn't have the
+      // leak yet) only to have it reintroduced by the accepted-vs-proposed check further down generating
+      // a fresh replacement line -- and nothing downstream caught it, so it won the round outright on an
+      // uncorrected leak. Rather than threading re-validation into every one of those other blocks
+      // (fragile, and easy to miss the next one added later), both leak patterns get checked ONE more
+      // time here, as the true last line of defense right before the line ships to the transcript and is
+      // scored. Deterministic clause-strip only at this point, no further AI retries -- this stage needs
+      // to be fast and 100% reliable, not add another round of unpredictability this late in the pipeline.
+      if(parsed.line && mentionsOwnDaytime(parsed.line)){
+        const repEverNamedDaytimeFinal = transcripts[key].filter(function(m){ return m.speaker==='rep'; }).some(function(m){ return repGenuinelyNamedDaytime(m.text); });
+        if(!repEverNamedDaytimeFinal){
+          const finalInventedClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+          const finalInventedKept = finalInventedClauses.filter(function(clause){ return clause.trim() && !mentionsOwnDaytime(clause); });
+          const finalInventedStripped = finalInventedKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+          parsed = Object.assign({}, parsed, { line: finalInventedStripped || "I hear you, but I'm still not sure about moving forward with this." });
+        }
+      }
+      if(parsed.line && HOUSEHOLD_AVAILABILITY_HINT_RE.test(parsed.line)){
+        const finalHouseholdClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+        const finalHouseholdKept = finalHouseholdClauses.filter(function(clause){ return clause.trim() && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(clause); });
+        const finalHouseholdStripped = finalHouseholdKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+        parsed = Object.assign({}, parsed, { line: finalHouseholdStripped || "I'd need to check and get back to you on that." });
+      }
+
       const prevMood = moodScore[key] || 3;
       let newMood = enforceMoodStep(prevMood, parsed.mood);
       if(parsed.mood === null){
