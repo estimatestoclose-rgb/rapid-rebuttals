@@ -1647,8 +1647,22 @@
           const nameBounceRetryParsed = parseReply(nameBounceRetryResult && nameBounceRetryResult.text);
           if(nameBounceRetryParsed && nameBounceRetryParsed.line && !ASKS_REP_NAME_RE.test(nameBounceRetryParsed.line)){
             result = nameBounceRetryResult; parsed = nameBounceRetryParsed;
+          } else {
+            // Found live: an exact, unambiguous "What's your name, by the way?" still made it into the
+            // final transcript even with this check in place -- the retry itself asked for the name
+            // again, and with no further backstop the code just kept the original (also-bad) line.
+            // Rather than trust a third model call to finally get it right, deterministically strip out
+            // whichever sentence is the actual name-ask and keep the rest of the reply, so the ask never
+            // reaches the transcript regardless of how the retry went.
+            const fallbackSource = (nameBounceRetryParsed && nameBounceRetryParsed.line) || parsed.line;
+            const strippedLine = fallbackSource
+              .split(/(?<=[.!?])\s+/)
+              .filter(function(sentence){ return !ASKS_REP_NAME_RE.test(sentence); })
+              .join(' ')
+              .trim();
+            if(strippedLine){ parsed = Object.assign({}, parsed, { line: strippedLine }); }
           }
-        } catch(nameBounceRetryErr){ /* if the retry call fails or still asks, just keep the original reply */ }
+        } catch(nameBounceRetryErr){ /* if the retry call fails, just keep the original reply */ }
       }
 
       // Found live, the other half of the same pattern: she named a specific day/time of her own
