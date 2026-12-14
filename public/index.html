@@ -670,7 +670,10 @@
   // Added a general "get (someone/somebody/a rep/a guy/a crew) (out/over/out here)" pattern and a
   // general "get someone to (come/look/check/take a look)" pattern to cover this phrasing family
   // without chasing every individual wording of the same "have a person physically show up" idea.
-  const REP_SCHEDULING_PROMPT_RE = /\bschedul|\bappointment\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget\s+(someone|somebody|a\s+(rep|guy|crew))\s+(out|over)\b|\bget\s+(someone|somebody|a\s+(rep|guy|crew))\s+to\s+(come|look|check|take\s+a\s+look)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b|\bwhat (day|time|evening|morning|afternoon)\b|\b(when|what time)\s+(are\s+you|you'?re|r\s+you)[^.!?]{0,15}\b(free|available)\b|\b(are|r)\s+you[^.!?]{0,15}\b(free|available)\b|\bdo\s+you\s+have\s+(any\s+)?(time|availability)\b/i;
+  // Found live, same sweep: "...so what would the visit involve?" also slipped through -- the word
+  // "visit" itself was never in this regex at all, under any pattern, even though the base HARD RULE
+  // explicitly names "a visit" as one of the things she must not introduce unprompted.
+  const REP_SCHEDULING_PROMPT_RE = /\bschedul|\bappointment\b|\bvisit\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget\s+(someone|somebody|a\s+(rep|guy|crew))\s+(out|over)\b|\bget\s+(someone|somebody|a\s+(rep|guy|crew))\s+to\s+(come|look|check|take\s+a\s+look)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b|\bwhat (day|time|evening|morning|afternoon)\b|\b(when|what time)\s+(are\s+you|you'?re|r\s+you)[^.!?]{0,15}\b(free|available)\b|\b(are|r)\s+you[^.!?]{0,15}\b(free|available)\b|\bdo\s+you\s+have\s+(any\s+)?(time|availability)\b/i;
   // Found live: a round where the rep only ever offered a day ("tomorrow or Saturday," no hour), and
   // she was the one who eventually invented an exact hour ("put me down for nine") that neither side
   // had said anywhere before -- a day-of-week counter-offer is normal, real negotiation, but conjuring
