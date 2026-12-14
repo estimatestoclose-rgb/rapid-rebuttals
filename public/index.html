@@ -1985,34 +1985,49 @@
       // exactly when this leak kept happening live). Cheap regex pre-filter first so the semantic call
       // only runs when the line actually mentions a household member plus some routine-availability
       // phrasing, not on every single turn.
-      const HOUSEHOLD_AVAILABILITY_HINT_RE = /\b(husband|wife|spouse|partner|he'?s|she'?s|him|her|they'?re)\b[^.!?]{0,50}\b(usually|normally|typically|generally|always|often|not\s+home|home\s+(by|until|around|then)|around\s+then|back\s+(by|around))\b/i;
+      // Found live in re-verification: "He usually gets home around five-thirty" slipped through this
+      // regex's first pass because it only matched the contracted "he's"/"she's"/"they're", not the
+      // plain pronoun "He" followed later by "usually" -- just as common a phrasing, maybe more so.
+      // Added bare he/she/him/her/they as their own alternatives (not just contracted forms).
+      const HOUSEHOLD_AVAILABILITY_HINT_RE = /\b(husband|wife|spouse|partner|he'?s|she'?s|he|she|him|her|they'?re|they)\b[^.!?]{0,50}\b(usually|normally|typically|generally|always|often|not\s+home|home\s+(by|until|around|then)|around\s+then|back\s+(by|around))\b/i;
+      // Found live in re-verification, twice in a row: the first version of this check gated the
+      // correction behind a semantic YES/NO classifier call, and when that call answered NO (plausible
+      // any time a model call is asked to judge something this casual-sounding), NOTHING downstream ever
+      // ran -- no retry, no fallback, the bad line went straight to the transcript uncorrected. That is
+      // a materially weaker shape than every other corrective block in this file, which all gate on a
+      // deterministic regex/condition and only use a model call to fix the WORDING, never to decide
+      // whether a fix is needed at all. Removed the semantic gate entirely -- the regex match above is
+      // now the sole trigger, with the same retry -> sharper retry -> deterministic clause-strip
+      // escalation already used by the invented-day/time and volunteer-scheduling checks elsewhere.
       if(parsed.line && HOUSEHOLD_AVAILABILITY_HINT_RE.test(parsed.line)){
+        const householdAvailabilityCorrectivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") reveals a recurring pattern of when someone in the household is normally home or available (for example naming when a spouse usually gets home, is normally around, or similar routine-schedule detail). A real homeowner does not volunteer that kind of detail to a stranger at the door, even casually or as the reason for a preference -- it gives away more than she needs to. Rewrite the reply so it still reacts naturally to the rep\'s line -- including still expressing your own direct preference if the rep asked for one (e.g., which time of day generally works better for you, or a flat "I\'d need to check") -- but with no mention of when anyone else is routinely or usually home or available. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
-          const householdAvailabilityCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes this reply reveal any information about when someone in the household (the homeowner herself, a spouse/partner, or anyone else) is routinely or usually home or available -- for example "he\'s usually home by five," "she\'s normally around in the mornings," "he\'s not home until late," "I\'d want to pick a time when he\'s home too," or similar recurring-schedule language? Answer YES if it reveals any such pattern, even if it is offered casually or as the reason for a time preference the rep directly asked about, and even if no specific day or exact appointment is being proposed. Answer NO only if the reply contains no such routine-availability information at all. Answer with exactly one word: YES or NO.';
-          const householdAvailabilityCheckResult = await sample(householdAvailabilityCheckPrompt, {modelTier:'default', cache:false});
-          const householdAvailabilityCheckText = ((householdAvailabilityCheckResult && householdAvailabilityCheckResult.text) || '').trim().toUpperCase();
-          if(householdAvailabilityCheckText.indexOf('YES') !== -1){
-            const householdAvailabilityCorrectivePrompt = buildReplyPrompt(key)
-              + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") reveals a recurring pattern of when someone in the household is normally home or available (for example naming when a spouse usually gets home, is normally around, or similar routine-schedule detail). A real homeowner does not volunteer that kind of detail to a stranger at the door, even casually or as the reason for a preference -- it gives away more than she needs to. Rewrite the reply so it still reacts naturally to the rep\'s line -- including still expressing your own direct preference if the rep asked for one (e.g., which time of day generally works better for you, or a flat "I\'d need to check") -- but with no mention of when anyone else is routinely or usually home or available. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          const householdAvailabilityRetryResult = await sample(householdAvailabilityCorrectivePrompt, {modelTier:'default', cache:false});
+          const householdAvailabilityRetryParsed = parseReply(householdAvailabilityRetryResult && householdAvailabilityRetryResult.text);
+          if(householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdAvailabilityRetryParsed.line)){
+            result = householdAvailabilityRetryResult; parsed = householdAvailabilityRetryParsed;
+          } else {
+            const householdRetry2Source = (householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line) || parsed.line;
+            const householdCorrective2Prompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: your last attempt ("' + householdRetry2Source + '") STILL reveals a recurring household-availability pattern (when a spouse or anyone else is usually home or around). This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to the rep\'s current line ("' + text + '"), with absolutely no mention of when anyone else is routinely or usually home or available, even phrased casually. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
             try{
-              const householdAvailabilityRetryResult = await sample(householdAvailabilityCorrectivePrompt, {modelTier:'default', cache:false});
-              const householdAvailabilityRetryParsed = parseReply(householdAvailabilityRetryResult && householdAvailabilityRetryResult.text);
-              if(householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdAvailabilityRetryParsed.line)){
-                result = householdAvailabilityRetryResult; parsed = householdAvailabilityRetryParsed;
+              const householdRetry2Result = await sample(householdCorrective2Prompt, {modelTier:'default', cache:false});
+              const householdRetry2Parsed = parseReply(householdRetry2Result && householdRetry2Result.text);
+              if(householdRetry2Parsed && householdRetry2Parsed.line && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdRetry2Parsed.line)){
+                result = householdRetry2Result; parsed = householdRetry2Parsed;
               } else {
-                // Same retry-can-still-fail shape as everywhere else in this file -- fall back to
-                // deterministically dropping just the offending clause rather than trusting a second
-                // model call, since this check runs often enough (every scheduling-adjacent turn, not
-                // just the first one) that a silent repeat failure would be noticeable.
-                const householdFallbackSource = (householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line) || parsed.line;
+                // Both AI attempts still leaked it -- salvage deterministically, same split-on-clause
+                // approach used by every other fallback in this file.
+                const householdFallbackSource = (householdRetry2Parsed && householdRetry2Parsed.line) || householdRetry2Source;
                 const householdClauses = householdFallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
                 const householdKeptClauses = householdClauses.filter(function(clause){ return clause.trim() && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(clause); });
                 const householdStrippedLine = householdKeptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
                 parsed = Object.assign({}, parsed, { line: householdStrippedLine || "I'd need to check and get back to you on that." });
               }
-            } catch(householdAvailabilityRetryErr){ /* if the retry call fails, leave the original reply */ }
+            } catch(householdRetry2Err){ /* if the second retry call fails, fall through with whatever we have */ }
           }
-        } catch(householdAvailabilityCheckErr){ /* if the semantic check call fails, just keep the original reply */ }
+        } catch(householdAvailabilityRetryErr){ /* if the retry call fails, leave the original reply */ }
       }
 
       // The model kept dodging a concrete scheduling offer ("mornings or afternoons") by asking an
