@@ -1898,6 +1898,30 @@
         } catch(infoDumpErr){ /* if either check call fails, just keep the original reply */ }
       }
 
+      // The prompt already has an explicit HARD RULE above telling the model not to re-raise a
+      // question or demand the rep's current line just directly answered (added after this was found
+      // live once: she asked if he'd check the roof before pricing it right after he'd just said
+      // exactly that). It happened again anyway on a later test: the rep said "I'll be the one coming
+      // up, I've been doing this about six years," and her very next line asked "who'd actually be
+      // coming up there?" -- the same "the rule exists and still gets ignored sometimes" pattern as
+      // the other semantic checks here, so this gets the same code-level backstop instead of trusting
+      // the prompt text alone. Only worth the extra sample() call when her planned reply actually asks
+      // something.
+      if(parsed.line && /\?/.test(parsed.line)){
+        try{
+          const reraiseCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes the homeowner\'s reply ask about something -- who is coming, when, what it costs, what\'s involved, or anything else -- that the rep\'s own line just directly stated or answered a moment ago? Only answer ANSWERED if the rep\'s line genuinely already said it plainly; if the rep\'s line did not actually cover it, answer NEW. Answer with exactly one word: NEW or ANSWERED.';
+          const reraiseCheckResult = await sample(reraiseCheckPrompt, {modelTier:'default', cache:false});
+          const reraiseCheckText = ((reraiseCheckResult && reraiseCheckResult.text) || '').trim().toUpperCase();
+          if(reraiseCheckText.indexOf('ANSWERED') !== -1){
+            const reraiseCorrectivePrompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks about something the rep\'s current line ("' + text + '") just directly said or answered a moment ago. Rewrite the reply WITHOUT re-asking that -- acknowledge or react to what they just told you instead, or raise a genuinely different, new question or concern if one is actually warranted. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+            const reraiseRetryResult = await sample(reraiseCorrectivePrompt, {modelTier:'default', cache:false});
+            const reraiseRetryParsed = parseReply(reraiseRetryResult && reraiseRetryResult.text);
+            if(reraiseRetryParsed && reraiseRetryParsed.line){ result = reraiseRetryResult; parsed = reraiseRetryParsed; }
+          }
+        } catch(reraiseErr){ /* if either check call fails, just keep the original reply */ }
+      }
+
       // Found live: the model got stuck repeating her own line almost verbatim turn after turn no
       // matter how the rep varied his confirmation -- four replies straight were the identical
       // sentence or a trimmed subset of it, and the round ran out of turns for a LOSS despite the rep
