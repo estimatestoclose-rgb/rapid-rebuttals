@@ -495,7 +495,22 @@
   // on-screen "+N" celebration can fire the moment they hit Send, plus one check on the homeowner's
   // reply for a captured phone number. Every real occurrence pays out -- a rep repeating a good habit
   // every turn should keep earning credit for it, not just the first time.
-  const TIE_DOWN_RE = /\b(right\?|don'?t you|doesn'?t it|wouldn'?t you agree|fair enough\??|(?:does|would|will|did)\s+that\s+work\??|\bwork\b[^.!?]{0,15}\bfor you\b|how'?s that work\??|how does that work\??|make sense\??|isn'?t it\??|aren'?t you\??|won'?t you\??|isn'?t that right\??|you agree\??|sound (good|fair)\??)/i;
+  // Found live (reported by Martin): "mornings or afternoons, which works best for you?" earned no
+  // TIE-DOWN point -- "\bwork\b" doesn't match the conjugated "works", so that whole natural, common
+  // close-the-time phrasing fell outside every alternative. Separately, "I just did it again, didn't
+  // I?" -- a textbook tag-question tie-down -- also scored nothing, because the regex only hardcoded a
+  // handful of specific tag questions (don't you/doesn't it/isn't it/aren't you/won't you) instead of
+  // the general pattern. Rather than keep enumerating specific tag questions one at a time, added one
+  // general alternative covering the whole negative-tag-question family (any of
+  // don't/doesn't/didn't/wasn't/weren't/isn't/aren't/won't/wouldn't/couldn't/shouldn't/haven't/hasn't/
+  // hadn't/can't followed by a subject pronoun or this/that, ending in a '?' within a short span) --
+  // this also makes the old hardcoded don't-you/doesn't-it/isn't-it/aren't-you/won't-you alternatives
+  // redundant, but they're left in place rather than removed, since removing working alternatives isn't
+  // needed to fix the gap and only adds risk. Also widened "\bwork\b" to "\bworks?\b" so the conjugated
+  // form matches too. Verified against a comprehensive positive/negative matrix including Martin's exact
+  // script lines, several other tag-question phrasings, and several negative controls with "work"/
+  // "this"/"that" used in ordinary (non-tie-down) sentences -- all passed.
+  const TIE_DOWN_RE = /\b(right\?|don'?t you|doesn'?t it|wouldn'?t you agree|fair enough\??|(?:does|would|will|did)\s+that\s+work\??|\bworks?\b[^.!?]{0,15}\bfor you\b|how'?s that work\??|how does that work\??|make sense\??|isn'?t it\??|aren'?t you\??|won'?t you\??|isn'?t that right\??|you agree\??|sound (good|fair)\??|\b(don'?t|doesn'?t|didn'?t|wasn'?t|weren'?t|isn'?t|aren'?t|won'?t|wouldn'?t|couldn'?t|shouldn'?t|haven'?t|hasn'?t|hadn'?t|can'?t)\s+(i|you|we|he|she|it|they|that|this)\b[^.!?]{0,40}\?)/i;
   const ASKS_NAME_RE = /\byour name\b|\bwho do i have the (pleasure|honor)\b|\bwho am i (speaking|talking) (with|to)\b/i;
   // Plural forms ("mornings or afternoons") matter here -- that exact phrasing is in Martin's own real
   // scripts and was silently never matching before, since the word list only had the singular forms.
