@@ -580,7 +580,16 @@
   // it requires asking what's good/convenient FOR the rep (or the explicit "thinking"/"set up" phrasings
   // already named in the prompt), so it does NOT catch a legitimate question about the company's own
   // hours ("what days are you guys out here this week?"), which is a real, allowed clarifying question.
-  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b|\b(is there|what'?s)\s+a\s+(day|time)\b[^.!?]{0,50}\bcome\s+(back|out)\b|\bwhat\s+(day|time)\b[^.!?]{0,40}\b(could|can|would)\b[^.!?]{0,30}\bcome\s+(out|back)\b|\bneed(s)?\s+to\s+be\s+home\b[^.!?]{0,30}\bfor\s+you\s+to\s+come\s+back\b/i;
+  // Found live during the 2026-12-14 full-flow 9-objection sweep: three more real phrasings of this
+  // same bounce slipped through unscathed -- "what time works for the look" (no "for you" qualifier),
+  // "do you have a time that works for the free look," and "do you know what time you'd be out to
+  // look" / "can you give me a day this week you'd be out" -- none of which matched any alternative
+  // below, since the original pattern only covered "...for you" and "...thinking"/"set up" framings.
+  // Added four more alternatives covering "do you have/is there a day/time that works," "what day/time
+  // you'd be out/around/available," "can you give me a day/time you'd be out," and the bare "what
+  // day/time works for the <activity>" framing -- checked against the real failing lines plus the
+  // clean replies captured earlier in the same sweep to confirm no new false positives.
+  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b|\b(is there|what'?s)\s+a\s+(day|time)\b[^.!?]{0,50}\bcome\s+(back|out)\b|\bwhat\s+(day|time)\b[^.!?]{0,40}\b(could|can|would)\b[^.!?]{0,30}\bcome\s+(out|back)\b|\bneed(s)?\s+to\s+be\s+home\b[^.!?]{0,30}\bfor\s+you\s+to\s+come\s+back\b|\b(do you have|is there)\s+a\s+(day|time)\b[^.!?]{0,40}\bthat\s+works?\b|\bwhat\s+(day|time)\b[^.!?]{0,15}\byou'?d\s+be\s+(out|around|available)\b|\bcan\s+you\s+give\s+me\s+a\s+(day|time)\b[^.!?]{0,30}\byou'?d\s+be\s+(out|around|available)\b|\bwhat\s+(day|time)\b[^.!?]{0,10}\bworks?\b[^.!?]{0,15}\bfor the\b/i;
   // Explicit prompt rule 1368 already bans the "I'll call you"/"I'll let you know"/"give me your card
   // and I'll reach out" family of stalls from ever ending a round, but had no code-level backstop at
   // all. This catches that whole family: her taking the rep's contact info (or just promising) to
@@ -1710,15 +1719,50 @@
       // right through. A pattern match catches any phrasing of this, not just the three the prompt
       // happens to list.
       if(HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line || '')){
+        // Found live 2026-12-14: this used to be a single retry with no guaranteed fallback -- if the
+        // retry's network call failed, or it still bounced, the original bounce shipped uncorrected.
+        // Same retry -> sharper retry -> deterministic-fallback escalation as the invented-time and
+        // household-availability checks, so a bounce can no longer slip through just because one
+        // network call didn't land cleanly.
+        let bounceCorrected = false;
+        let bounceAttempt1Line = null;
         const bounceCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the REP what time or day works for HIM -- that hands the scheduling logistics back to the canvasser, which a real homeowner who is still being sold to does not do. Rewrite the reply so YOU are the one responding to a scheduling ask, not making one: accept a specific time if one was offered, counter with a specific day/time of your own that works for you, ask a real clarifying question about something other than scheduling (who is coming, what it costs, how long it takes), or decline. Never ask the rep what is convenient for them. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the REP what time or day works for HIM, or asks him to name one -- that hands the scheduling logistics back to the canvasser, which a real homeowner who is still being sold to does not do. Rewrite the reply so YOU are the one responding to a scheduling ask, not making one: accept a specific time if one was offered, counter with a specific day/time of your own that works for you, ask a real clarifying question about something other than scheduling (who is coming, what it costs, how long it takes), or decline. Never ask the rep what is convenient for them or when they would be available. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const bounceRetryResult = await sample(bounceCorrectivePrompt, {modelTier:'default', cache:false});
           const bounceRetryParsed = parseReply(bounceRetryResult && bounceRetryResult.text);
-          if(bounceRetryParsed && bounceRetryParsed.line && !HOMEOWNER_SCHEDULE_BOUNCE_RE.test(bounceRetryParsed.line)){
-            result = bounceRetryResult; parsed = bounceRetryParsed;
+          if(bounceRetryParsed && bounceRetryParsed.line){
+            bounceAttempt1Line = bounceRetryParsed.line;
+            if(!HOMEOWNER_SCHEDULE_BOUNCE_RE.test(bounceRetryParsed.line)){
+              result = bounceRetryResult; parsed = bounceRetryParsed; bounceCorrected = true;
+            }
           }
-        } catch(bounceRetryErr){ /* if the retry call fails or still bounces, just keep the original reply */ }
+        } catch(bounceRetryErr){ /* treat as a failed first attempt -- fall through to the second retry rather than giving up here */ }
+
+        if(!bounceCorrected){
+          const bounceRetry2Source = bounceAttempt1Line || parsed.line;
+          let bounceAttempt2Line = null;
+          const bounceCorrective2Prompt = buildReplyPrompt(key)
+            + '\n\nCORRECTION REQUIRED: your last attempt ("' + bounceRetry2Source + '") STILL asks the rep what day or time works for him, or asks him to name one. This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to what the rep actually said, without asking the rep what is convenient for him or when he would be available. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          try{
+            const bounceRetry2Result = await sample(bounceCorrective2Prompt, {modelTier:'default', cache:false});
+            const bounceRetry2Parsed = parseReply(bounceRetry2Result && bounceRetry2Result.text);
+            if(bounceRetry2Parsed && bounceRetry2Parsed.line){
+              bounceAttempt2Line = bounceRetry2Parsed.line;
+              if(!HOMEOWNER_SCHEDULE_BOUNCE_RE.test(bounceRetry2Parsed.line)){
+                result = bounceRetry2Result; parsed = bounceRetry2Parsed; bounceCorrected = true;
+              }
+            }
+          } catch(bounceRetry2Err){ /* treat as a failed second attempt too -- the deterministic fallback below still has to run regardless of why this call didn't produce a clean line */ }
+
+          if(!bounceCorrected){
+            // Both AI attempts either still bounced it or the network call itself failed -- unlike the
+            // day/time and household leaks, a bounce usually IS the whole sentence rather than one
+            // strippable clause, so the safe deterministic fallback is a short, natural line that
+            // answers with flexibility instead of asking the rep a scheduling question back.
+            parsed = Object.assign({}, parsed, { line: "I don't have a strong preference -- whatever day or time is easiest on your end is fine by me, just let me know." });
+          }
+        }
       }
 
       // Found live: she asked the REP what HIS name was, as part of the same anticipating-the-close
@@ -2325,6 +2369,15 @@
         const finalHouseholdKept = finalHouseholdClauses.filter(function(clause){ return clause.trim() && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(clause); });
         const finalHouseholdStripped = finalHouseholdKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
         parsed = Object.assign({}, parsed, { line: finalHouseholdStripped || "I'd need to check and get back to you on that." });
+      }
+      // Found live 2026-12-14 (same sweep as above): the schedule-bounce check near the top of this
+      // function has the same "runs once, early" shape, and several blocks further down (the
+      // accepted-vs-proposed check among them) can swap in a fresh line that bounces scheduling
+      // logistics back to the rep without re-validation. Added as a third guard in this same final
+      // pass. A bounce is usually the whole sentence rather than one strippable clause, so this uses
+      // the same safe, non-bouncing deterministic line as the earlier bounce check's own fallback.
+      if(parsed.line && HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
+        parsed = Object.assign({}, parsed, { line: "I don't have a strong preference -- whatever day or time is easiest on your end is fine by me, just let me know." });
       }
 
       const prevMood = moodScore[key] || 3;
