@@ -2677,28 +2677,77 @@
     };
     const FEMALE_HINTS = ['female','woman','zira','samantha','susan','victoria','karen','moira','tessa','fiona','google us english'];
     const MALE_HINTS = ['male','man','david','alex','daniel','fred','tom','google uk english male'];
+    // Found live (reported by Martin, phone): the ACTUAL root cause of the whole male-voice-sounds-
+    // female bug -- these hint lists were matched with plain .includes(), a pure substring test, and
+    // several of these hints are substrings of words with the OPPOSITE meaning: MALE_HINTS' "man" is a
+    // substring of "saMANtha" (a near-universal default female iOS/Safari voice) and of "woMAN"/"geRMAN"/
+    // "huMAN"; MALE_HINTS' "male" is a substring of "feMALE" itself (Android voices are often literally
+    // named "...#female_N-local"); MALE_HINTS' "alex" is a substring of "Alexandra"/"Alexis" (both
+    // plausible female voice names). Any one of these could make the single male persona (buttery/Frank)
+    // match a clearly female-named voice directly via the FIRST, most-trusted lookup path (byHint) --
+    // no fallback logic downstream could ever catch that, because as far as that logic is concerned, the
+    // match was a success. Fixed by switching every hint check from a raw substring test to a word-
+    // boundary regex test, so "man" can no longer match inside "samantha", "woman", "german", etc., and
+    // "male" can no longer match inside "female" -- while genuine matches ("David", "Google US English
+    // Female") are unaffected, since \b sits naturally at word/phrase edges.
+    function hasHint(name, hint){
+      return new RegExp('\\b' + hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(name);
+    }
+    // Found live (reported by Martin, phone): his device actually exposes multiple distinguishable
+    // voices, male and female both -- yet Frank (the app's one male persona, voice key "buttery") ended
+    // up sharing the IDENTICAL voice object with a female persona. Root cause: each persona's voice used
+    // to be picked independently, call by call, with zero awareness of what any other persona had
+    // already been assigned -- two personas could each independently land on the same single voice
+    // (e.g. both matching the same hint, or both falling into the same "not opposite" pool) with nothing
+    // stopping the collision. Fix: remember which actual voice object each gender bucket has already
+    // claimed (cached per persona key, invalidated only if the device's own voice list changes) and
+    // never let the other gender's pick land on an already-claimed voice while a different one is still
+    // available. Only a genuine single-voice device still has to share -- which this is not.
+    let voiceAssignmentCache = {};
+    let voiceAssignmentSignature = null;
+    let claimedByGender = { male: {}, female: {} };
     function pickVoiceFor(key){
       const voices = window.speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang));
-      if(!voices.length) return null;
+      if(!voices.length) return { voice: null, hintMatched: false };
+      const signature = voices.map(function(v){ return v.name; }).join('|');
+      if(signature !== voiceAssignmentSignature){
+        voiceAssignmentSignature = signature;
+        voiceAssignmentCache = {};
+        claimedByGender = { male: {}, female: {} };
+      }
+      if(voiceAssignmentCache[key]) return voiceAssignmentCache[key];
+
       const wantFemale = (VOICE_PARAMS[key] || {}).genderHint !== 'male';
+      const myGender = wantFemale ? 'female' : 'male';
+      const oppositeGender = wantFemale ? 'male' : 'female';
       const hints = wantFemale ? FEMALE_HINTS : MALE_HINTS;
       const oppositeHints = wantFemale ? MALE_HINTS : FEMALE_HINTS;
-      const byHint = voices.find(v => hints.some(h => v.name.toLowerCase().includes(h)));
-      if(byHint) return { voice: byHint, hintMatched: true };
-      // Found live (reported by Martin): on mobile, the device's actual English voice list often has
-      // no name matching either hint list at all -- every persona then silently fell back to the exact
-      // same voices[0], which happens to be one gender, so any avatar drawn as the OTHER gender played
-      // with a mismatched voice (a male picture speaking in a female voice, and vice versa). Two-part
-      // fix: first, never actively pick a voice whose name matches the OPPOSITE gender's hints -- that
-      // would be actively wrong, not just unlabeled. Second, once genuinely unlabeled voices are all
-      // that's left, still split male- and female-wanted personas across different ends of that list
-      // instead of collapsing every persona onto the identical voices[0] -- on a device with more than
-      // one voice, that at least gives the four personas some real variation instead of guaranteeing
-      // a chunk of them sound wrong.
-      const notOpposite = voices.filter(v => !oppositeHints.some(h => v.name.toLowerCase().includes(h)));
-      const pool = notOpposite.length ? notOpposite : voices;
-      const idx = wantFemale ? 0 : (pool.length - 1);
-      return { voice: pool[idx], hintMatched: false };
+      const notClaimedByOpposite = function(v){ return !claimedByGender[oppositeGender][v.name]; };
+
+      let chosen = null, hintMatched = false;
+      const byHint = voices.find(function(v){ return notClaimedByOpposite(v) && hints.some(function(h){ return hasHint(v.name, h); }); });
+      if(byHint){
+        chosen = byHint; hintMatched = true;
+      } else {
+        // Found live (reported by Martin): on mobile, the device's actual English voice list often has
+        // no name matching either hint list at all -- every persona then silently fell back to the exact
+        // same voices[0], which happens to be one gender, so any avatar drawn as the OTHER gender played
+        // with a mismatched voice. Two-part fix: first, never actively pick a voice whose name matches
+        // the OPPOSITE gender's hints -- that would be actively wrong, not just unlabeled. Second, once
+        // genuinely unlabeled voices are all that's left, still split male- and female-wanted personas
+        // across different ends of that list instead of collapsing every persona onto the identical
+        // voices[0] -- on a device with more than one voice, that gives the four personas real variation
+        // instead of guaranteeing a chunk of them sound wrong.
+        const notOpposite = voices.filter(function(v){ return notClaimedByOpposite(v) && !oppositeHints.some(function(h){ return hasHint(v.name, h); }); });
+        const unclaimed = notOpposite.length ? notOpposite : voices.filter(notClaimedByOpposite);
+        const pool = unclaimed.length ? unclaimed : voices; // only a true single-voice device still shares
+        const idx = wantFemale ? 0 : (pool.length - 1);
+        chosen = pool[idx];
+      }
+      claimedByGender[myGender][chosen.name] = true;
+      const result = { voice: chosen, hintMatched: hintMatched };
+      voiceAssignmentCache[key] = result;
+      return result;
     }
     let currentUtterance = null;
     return {
