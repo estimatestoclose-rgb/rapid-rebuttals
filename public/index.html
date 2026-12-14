@@ -903,6 +903,7 @@
   let selectedProduct = null; // null | 'windows' | 'gutters' | 'roofing' -- optional, picked once for the whole session
   let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
+  let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
   let scheduleYesRoll = {}; // key -> true (60% of rounds): say yes outright to a specific day/time the rep proposes.
                             // false (40%): have one genuine, ordinary conflict with whatever exact day/time the rep
                             // proposes and counter with a different specific one instead. Decided once per round, in
@@ -915,7 +916,7 @@
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
   let autoAdvanceInterval = null;
   let autoAdvanceRemaining = 0;
-  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; });
+  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; graceGranted[k] = false; });
 
   const homeScreenEl = document.getElementById('homeScreen');
   const statsRowEl = document.getElementById('statsRow');
@@ -1421,7 +1422,7 @@
 
   function restartObjection(key){
     transcripts[key] = []; startedAt[key] = null;
-    scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false;
+    scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false;
     plantedFact[key] = pickPlantedFact();
     scheduleYesRoll[key] = Math.random() < 0.6;
     ensureStarted(key);
@@ -2445,6 +2446,16 @@
       // against the prompt's own stated intent, not a deliberate allowance. A phone number is still
       // tracked and credited as good technique elsewhere (the point-scoring system), it just can never
       // be what actually seals SOFTENING or RESOLVED on its own.
+      // Per Martin, explicit: when the ONLY reason a round doesn't win is HER hedge on an otherwise
+      // fully-locked day/time (found live: he offered a real day, she said "Wednesday evening could
+      // work... give me a time after six" -- a real tie-down opportunity, not a bounce or a refusal),
+      // the rep deserves one real shot to tie it down before the round ends -- not an instant loss on
+      // the very turn the hedge appears, which is what happened: her hedge landed exactly on the last
+      // allowed rep turn, so the turn-cap fired in the same breath and he never got to respond at all.
+      // Tracked narrowly (hedgeDowngradedThisTurn) so it only covers this one specific downgrade
+      // reason, not a bounce, non-commit, stall-defer, or missing-evidence case -- those are not "one
+      // tie-down away," they're real problems the rep still has to solve.
+      let hedgeDowngradedThisTurn = false;
       if(scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved'){
         const priorHomeownerDeclared = transcripts[key].filter(function(m){ return m.speaker==='homeowner'; }).slice(0,-1).some(function(m){ return declarativeDaytime(m.text); });
         const thisLineDeclared = declarativeDaytime(parsed.line);
@@ -2455,6 +2466,7 @@
         // don't let that seal the round. The rep needs one more confident, assumptive confirmation first.
         else if(CURRENT_LINE_HEDGE_RE.test(parsed.line) && DAYTIME_MENTION_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
+          hedgeDowngradedThisTurn = true;
         }
         // Found live: a day/time got repeated several times across the conversation, then the final
         // line explicitly refused to commit ("I'd want to know your company name before I commit to
@@ -2556,9 +2568,18 @@
         transcripts[key].push({speaker:'system', text:'The door closed there. Get your grade below to see what to change, or reset to try again.', loss:true});
         flashLoss(); playLossTone();
       } else if(repTurnCount[key] >= MAX_REP_TURNS){
-        ended[key] = true;
-        transcripts[key].push({speaker:'system', text:'You ran out of turns without a clear answer. Get your grade below to see what to change, or reset to try again.', loss:true});
-        flashLoss(); playLossTone();
+        // Per Martin, explicit: if the only reason this round isn't already won is her hedge on an
+        // otherwise-locked day/time, and this is exactly the turn the cap would end it, give the rep
+        // one real shot to tie it down instead of an instant, unwinnable loss. Only once per round
+        // (graceGranted) so a homeowner who hedges repeatedly can't stretch the round forever.
+        if(hedgeDowngradedThisTurn && !graceGranted[key]){
+          graceGranted[key] = true;
+          transcripts[key].push({speaker:'system', text:"She's wavering, not committed -- one more confident line to lock in that exact day/time before this round ends."});
+        } else {
+          ended[key] = true;
+          transcripts[key].push({speaker:'system', text:'You ran out of turns without a clear answer. Get your grade below to see what to change, or reset to try again.', loss:true});
+          flashLoss(); playLossTone();
+        }
       }
     } catch(err){
       typingRow.remove();
