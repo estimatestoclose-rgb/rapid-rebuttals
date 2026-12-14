@@ -1390,9 +1390,17 @@
     logEl.innerHTML = '';
     const msgs = transcripts[current];
     if(msgs.length === 0){
-      logEl.appendChild(bubbleRow('system', awaitingOpener[current]
-        ? 'Lead With Your Pitch is on. Open with your own door-knock line first -- the homeowner will answer with their objection right after.'
-        : 'Scenario loaded. The homeowner will open with their objection -- read it, then reply as you would in a real doorstep conversation.'));
+      // Found live (Martin): with no homeowner message yet, there was nothing on screen but a plain
+      // text hint -- no face at all, which read as broken/empty rather than "she's standing at the
+      // door waiting for you to open." The avatar only ever gets drawn as part of a homeowner
+      // bubbleRow, so render the hint AS one (neutral idle mood, not tied to the real moodScore,
+      // which still gets its own proper random pick later in pushObjectionLine) instead of a plain
+      // system card, so her face is visible the whole time you're composing your opener.
+      if(awaitingOpener[current]){
+        logEl.appendChild(bubbleRow('homeowner', "(standing at the door, waiting for you to open)", {mood: 3}));
+      } else {
+        logEl.appendChild(bubbleRow('system', 'Scenario loaded. The homeowner will open with their objection -- read it, then reply as you would in a real doorstep conversation.'));
+      }
     }
     let lastHomeownerIdx = -1;
     for(let i = msgs.length - 1; i >= 0; i--){ if(msgs[i].speaker === 'homeowner'){ lastHomeownerIdx = i; break; } }
@@ -1443,6 +1451,15 @@
   }
 
   function restartObjection(key){
+    // Root cause of "she started talking and I said nothing": SpeechRecognition is continuous and
+    // global, not scoped to one objection -- once the rep has used the mic once this session
+    // (micOptedIn), it auto-restarts listening after every homeowner line and just keeps running
+    // in the background through navigating home and picking a new card. Without stopping it here,
+    // stray audio picked up between rounds (ambient noise, reading the new card out loud) sits in
+    // the input box and auto-fires on the silence timer against THIS round -- which, in "Lead With
+    // Your Pitch" mode, gets treated as the rep's real opener and kicks the round off on its own.
+    stopDictationIfListening();
+    inputEl.value = ''; autosize();
     transcripts[key] = []; startedAt[key] = null;
     scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false;
     plantedFact[key] = pickPlantedFact();
