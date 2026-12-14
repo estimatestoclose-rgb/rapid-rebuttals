@@ -508,7 +508,14 @@
   // (didn't cost that round, but it's a real gap). Deliberately requires an offer-phrasing lead-in
   // (how about / what if / does X work / etc.), not just any day/time word anywhere in the rep's
   // line, so a day/time mentioned in passing (not as an offer) doesn't wrongly trigger this.
-  const SINGLE_TIME_OFFER_PHRASE_RE = /\b(how about|what if|what about|does\s+[^.!?]{0,20}\bwork\b|would\s+[^.!?]{0,20}\bwork\b|could\s+we\s+do\b|let'?s\s+(say|do)\b)\b/i;
+  // Found live: "I could come by saturday morning if that's good" is just as much a concrete single-
+  // time offer as "how about Saturday?" or "does Saturday work?", but none of the lead-ins above
+  // matched it, so it fell through this gate too -- she completely ignored the offer (never accepted
+  // or declined it) and instead repeated her own prior line almost verbatim with a new question
+  // tacked on, and NOTHING caught either problem because this gate is what the "you must actually
+  // engage with a concrete offer" check below depends on. Added the common "I could/can <verb> ... if
+  // that's good/works" and "<day/time> works for you/me" offer shapes alongside the existing ones.
+  const SINGLE_TIME_OFFER_PHRASE_RE = /\b(how about|what if|what about|does\s+[^.!?]{0,20}\bwork\b|would\s+[^.!?]{0,20}\bwork\b|could\s+we\s+do\b|let'?s\s+(say|do)\b|i\s+(could|can)\s+(come|do|swing|stop|be there|make it|get (there|out))\b|if\s+that'?s\s+(good|ok|okay|alright|fine)\b|works?\s+for\s+(you|me)\b)\b/i;
   const LOCAL_CREDIBILITY_RE = /\b(down the street|next door|your neighbor|nearby|in the (area|neighborhood)|been (doing|working) (this|here|in)|years? (in|around) (the )?(area|neighborhood)|licensed|insured|\bbbb\b|local (company|crew|team))\b/i;
   const ASSUMPTIVE_NEXT_STEP_RE = /\bi'?ll (go ahead and )?get you\b|\bi'?m going to (go ahead and )?get you\b|\blet'?s get you\b|\bi'?ll (put|pencil) you (down|in)\b|\bi'?ll get (that|this) (scheduled|set up|on the (books|schedule))\b|\bwe'?ll go ahead and\b/i;
   // Matches a full 10-digit phone number, OR a 7-digit local-format number like "555-5555" /
@@ -696,6 +703,26 @@
   function normalizeForRepeat(s){
     return (s || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
   }
+  // Plain O(n*m) longest-common-substring length -- these lines are short (a sentence or two), so the
+  // cost is trivial. Used by isNearRepeat() below to catch a long repeated run wherever it falls in the
+  // two lines, not just at the very start or as a full prefix/suffix.
+  function longestCommonSubstringLength(a, b){
+    if(!a || !b) return 0;
+    const m = a.length, n = b.length;
+    let prev = new Array(n + 1).fill(0);
+    let maxLen = 0;
+    for(let i = 1; i <= m; i++){
+      const curr = new Array(n + 1).fill(0);
+      for(let j = 1; j <= n; j++){
+        if(a[i-1] === b[j-1]){
+          curr[j] = prev[j-1] + 1;
+          if(curr[j] > maxLen) maxLen = curr[j];
+        }
+      }
+      prev = curr;
+    }
+    return maxLen;
+  }
   function isNearRepeat(a, b){
     const na = normalizeForRepeat(a), nb = normalizeForRepeat(b);
     if(!na || !nb) return false;
@@ -703,6 +730,17 @@
     // Catches a shortened/truncated restatement of the same sentence ("...I guess." vs the longer
     // version with the follow-up question tacked on) -- not just byte-identical repeats.
     if(na.length >= 15 && nb.length >= 15 && (na.indexOf(nb) !== -1 || nb.indexOf(na) !== -1)) return true;
+    // Found live twice: repeating a long stretch of the previous line nearly verbatim while tacking on
+    // genuinely new content elsewhere slips past both the substring-containment check above (different
+    // prefix/suffix means neither is a substring of the other) and the semantic SAME/ADVANCING check
+    // below (the new tail reads as real forward movement on its own, even though a whole clause was
+    // just restated). One case repeated at the very start behind a different opener ("Oh, a couple
+    // streets over, huh?" twice); another repeated a whole middle clause behind a different filler word
+    // ("huh" vs "alright" leading into "a walkaround and a peek in the attic..."). A long shared run
+    // anywhere in the two lines is the same repeat problem regardless of where it falls or what
+    // surrounds it.
+    const shared = longestCommonSubstringLength(na, nb);
+    if(shared >= 40) return true;
     return false;
   }
 
@@ -1695,13 +1733,24 @@
       const schedulingAlreadyRaised = transcripts[key].some(function(m){
         return m.speaker !== 'system' && (mentionsOwnDaytime(m.text) || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text));
       });
-      if(!schedulingAlreadyRaised && parsed.line && mentionsOwnDaytime(parsed.line)){
+      // Found live: this check used to only fire on an actual day/time word (mentionsOwnDaytime), but
+      // she volunteered the whole IDEA of a visit with no day/time attached -- "if you can come out and
+      // give me a free estimate, I'm open to that, so what day works for you?" -- after a rep line that
+      // only talked about payment plans and never mentioned a visit, estimate, or appointment at all.
+      // mentionsOwnDaytime() alone missed it because "what day works for you" names no actual day or
+      // time. Broadened the trigger to also catch the general scheduling/visit concept (the same
+      // REP_SCHEDULING_PROMPT_RE / TWO_TIME_CHOICE_RE used just above to decide whether scheduling has
+      // already been raised at all), not just a specific day/time word.
+      function introducesSchedulingConcept(line){
+        return !!line && (mentionsOwnDaytime(line) || REP_SCHEDULING_PROMPT_RE.test(line) || TWO_TIME_CHOICE_RE.test(line));
+      }
+      if(!schedulingAlreadyRaised && parsed.line && introducesSchedulingConcept(parsed.line)){
         const volunteerCorrectivePrompt = buildReplyPrompt(key)
-          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") names or asks about a specific day/time, but nothing in this conversation so far -- including the rep\'s current line ("' + text + '") -- has raised scheduling, an appointment, or a visit at all yet. A real homeowner does not jump ahead and bring up a day/time out of nowhere, whether stating it or asking about it, before the rep has even brought up a visit. Rewrite the reply so it reacts to what the rep actually said, with no day or time named anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") brings up a day/time, a visit, an appointment, or a free estimate, but nothing in this conversation so far -- including the rep\'s current line ("' + text + '") -- has raised scheduling, an appointment, or a visit at all yet. A real homeowner does not jump ahead and bring any of that up out of nowhere, whether stating it or asking about it, before the rep has even brought up a visit. Rewrite the reply so it reacts to what the rep actually said, with no day, time, visit, appointment, or estimate mentioned anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const volunteerRetryResult = await sample(volunteerCorrectivePrompt, {modelTier:'default', cache:false});
           const volunteerRetryParsed = parseReply(volunteerRetryResult && volunteerRetryResult.text);
-          if(volunteerRetryParsed && volunteerRetryParsed.line && !mentionsOwnDaytime(volunteerRetryParsed.line)){
+          if(volunteerRetryParsed && volunteerRetryParsed.line && !introducesSchedulingConcept(volunteerRetryParsed.line)){
             result = volunteerRetryResult; parsed = volunteerRetryParsed;
           }
         } catch(volunteerRetryErr){ /* if the retry call fails or still volunteers one, just keep the original reply */ }
@@ -1920,6 +1969,29 @@
             if(reraiseRetryParsed && reraiseRetryParsed.line){ result = reraiseRetryResult; parsed = reraiseRetryParsed; }
           }
         } catch(reraiseErr){ /* if either check call fails, just keep the original reply */ }
+      }
+
+      // Found live: after the rep said "we're newer to this area but been around for about eight
+      // years overall, based out of Millbrook" -- no specific job mentioned anywhere -- her next line
+      // asked "What's the job down the street you're talking about?", inventing a claim the rep never
+      // made. Martin hit this same thing independently testing it himself, so it's confirmed real and
+      // not a one-off. Same "the model fabricates a specific detail and attributes it to the rep" shape
+      // as other hallucination bugs here, so it gets the same semantic classify-then-rewrite backstop,
+      // run every turn (not gated to questions only, since a fabricated attribution can just as easily
+      // show up in a declarative line, e.g. "that job on Elm you mentioned").
+      if(parsed.line){
+        try{
+          const fabricationCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes the homeowner\'s reply refer to a specific detail -- a job, address, street, neighbor, name, or number -- as something the rep just said, mentioned, or is talking about, when the rep\'s actual line above never stated that specific detail at all? Only answer FABRICATED if the homeowner\'s reply attributes a specific detail to the rep that the rep\'s line did not actually say. If the rep\'s line did state it, or the homeowner isn\'t attributing anything specific to the rep, answer GROUNDED. Answer with exactly one word: GROUNDED or FABRICATED.';
+          const fabricationCheckResult = await sample(fabricationCheckPrompt, {modelTier:'default', cache:false});
+          const fabricationCheckText = ((fabricationCheckResult && fabricationCheckResult.text) || '').trim().toUpperCase();
+          if(fabricationCheckText.indexOf('FABRICATED') !== -1){
+            const fabricationCorrectivePrompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") refers to a specific detail -- a job, address, street, neighbor, name, or number -- as if the rep just mentioned it, but the rep\'s actual line ("' + text + '") never said that. Rewrite the reply so it only reacts to what the rep actually said, without inventing or attributing any specific detail to them that they did not mention. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+            const fabricationRetryResult = await sample(fabricationCorrectivePrompt, {modelTier:'default', cache:false});
+            const fabricationRetryParsed = parseReply(fabricationRetryResult && fabricationRetryResult.text);
+            if(fabricationRetryParsed && fabricationRetryParsed.line){ result = fabricationRetryResult; parsed = fabricationRetryParsed; }
+          }
+        } catch(fabricationErr){ /* if either check call fails, just keep the original reply */ }
       }
 
       // Found live: the model got stuck repeating her own line almost verbatim turn after turn no
