@@ -2712,19 +2712,19 @@
           const picked = pickVoiceFor(opts && opts.voice);
           if(picked.voice) u.voice = picked.voice;
           // Found live (reported by Martin, phone): "buttery"/Frank -- the app's ONLY male persona --
-          // came out in a female-sounding voice across every objection that uses it, while the female
-          // personas sounded correct. Root cause: on a phone with no real male-hinted English voice at
-          // all, every persona falls back to the exact same single/generic voice (the two-part fix
-          // above already keeps that fallback consistent, it just can't invent a male voice that isn't
-          // there). Since the female personas already sound right by coincidence, Frank is the only one
-          // left exposed. A normal pitch drop (0.85) isn't enough of a gap to read as male against that
-          // same base voice, so when no real male-hinted voice was found at all, push the pitch/rate
-          // down harder specifically for the male persona -- the only lever left to make it audibly
-          // distinct. Devices that DO expose a real male voice are untouched (hintMatched stays true).
-          if(!picked.hintMatched && params.genderHint === 'male'){
-            u.pitch = Math.max(0, (params.pitch || 1) - 0.35);
-            u.rate = Math.max(0.1, (params.rate || 1) - 0.05);
-          }
+          // came out in a female-sounding voice across every objection that uses it, on a device whose
+          // only available English voice doesn't match either gender hint list, so every persona shares
+          // it (the two-part fix above already keeps that fallback consistent across personas, it just
+          // can't invent a male voice that isn't there). Tried compensating with a bigger pitch/rate
+          // drop (-0.35/-0.05) on top of the existing 0.85 -- reported back as sounding outright broken
+          // ("doesn't sound male or female, just bad"), i.e. past the range where this engine still
+          // sounds like speech. Reverted: forcing a voice to sound like the wrong gender by request is a
+          // real platform limitation (no real male voice is exposed on that device at all), and it is
+          // strictly better to keep Frank clearly intelligible in the existing (wrong-gender) voice than
+          // to make him sound distinct but broken. Not re-attempting a smaller pitch delta blind --
+          // without knowing exactly which pitch range stays clean on that specific device/engine, another
+          // guess risks the same failure. hintMatched is left in place (harmless, and useful context if a
+          // real fix becomes possible later) but no longer changes pitch/rate.
           currentUtterance = u;
           u.onend = ()=> resolve();
           u.onerror = ()=> resolve(); // never hang the game on a TTS failure
@@ -2733,6 +2733,40 @@
       },
       stop(){ window.speechSynthesis.cancel(); }
     };
+  }
+
+  // Diagnostic only, opt-in via ?voices=1 -- lists the exact TTS voices THIS device/browser exposes,
+  // written directly onto the page (no devtools/console needed) since that's not practical to reach on
+  // a phone. Added after a real voice-gender mismatch (reported by Martin, phone) turned out to be
+  // impossible to fix blind -- without knowing what's actually on the device, every attempted fix was a
+  // guess, and the last one made things worse. Never runs unless this exact query param is present.
+  if(/(?:^|[?&])voices=1(?:&|$)/.test(location.search)){
+    (function(){
+      function renderVoiceDebug(){
+        if(!('speechSynthesis' in window)) return;
+        const voices = window.speechSynthesis.getVoices();
+        const pre = document.createElement('pre');
+        pre.style.cssText = 'position:fixed;inset:0;z-index:999999;margin:0;background:#fff;color:#000;font:12px/1.4 monospace;padding:14px;overflow:auto;white-space:pre-wrap;';
+        pre.textContent = voices.length
+          ? 'VOICE DEBUG -- ' + voices.length + ' voice(s) on this device:\n\n' + voices.map(function(v,i){ return i + '. ' + v.name + '  |  lang=' + v.lang + '  |  local=' + v.localService + '  |  default=' + v.default; }).join('\n')
+          : 'VOICE DEBUG -- speechSynthesis.getVoices() returned 0 voices (still loading, or unsupported).';
+        document.body.appendChild(pre);
+      }
+      if(!('speechSynthesis' in window)){
+        window.addEventListener('DOMContentLoaded', function(){
+          const pre = document.createElement('pre');
+          pre.style.cssText = 'position:fixed;inset:0;z-index:999999;margin:0;background:#fff;color:#000;font:12px/1.4 monospace;padding:14px;';
+          pre.textContent = 'VOICE DEBUG -- window.speechSynthesis is not supported on this browser.';
+          document.body.appendChild(pre);
+        });
+      } else {
+        window.addEventListener('DOMContentLoaded', function(){
+          renderVoiceDebug();
+          window.speechSynthesis.onvoiceschanged = renderVoiceDebug;
+          setTimeout(renderVoiceDebug, 1200); // some mobile engines populate the list late with no event
+        });
+      }
+    })();
   }
 
   // --- Voice input: browser-native speech recognition (Chrome/Edge; not all browsers support this) ---
