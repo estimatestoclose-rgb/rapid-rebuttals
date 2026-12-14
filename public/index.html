@@ -855,7 +855,7 @@
                             // code, so the real-world split is guaranteed rather than left to the model's own sense
                             // of "60% of the time" (which it cannot track reliably across independent calls).
   let busy = false;
-  const MAX_REP_TURNS = 5;
+  const MAX_REP_TURNS = 9999; // TEMP: cap disabled 2026-12-14 for full-flow testing (old value was 5, which cut off the full overcome->name->estimate->phone->time->book flow before booking could happen). Revisit the real number when we fix everything else.
   const SILENCE_MS = 2000; // level 1: auto-send the rep's line after this many ms of mic silence
   const AUTO_ADVANCE_ENABLED = false; // TEMP: flip back to true to restore auto-advance after a win -- off for now so transcripts stay on screen to copy
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
