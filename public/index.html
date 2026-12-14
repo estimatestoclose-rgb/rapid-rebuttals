@@ -1768,6 +1768,27 @@
         } catch(identityRetryErr){ /* if the retry call fails or still repeats the doubt, just keep the original reply */ }
       }
 
+      // Found live: with NO day or time ever mentioned by the rep anywhere in the conversation -- the
+      // rep only vaguely implied a future visit ("we'd need to take a look first") without proposing
+      // when -- she still invented a specific day out of nowhere ("Okay, Thursday works...") to
+      // manufacture a win, since several objections' resolutionGoal rewards landing a specific
+      // day/time. This is a more basic version of the self-scheduling bug below: not just countering
+      // with HER OWN day/time when the rep offers one, but fabricating one when the rep has never named
+      // ANY day or time at all, in the whole conversation so far. Checking whether her reply contains a
+      // real declarative day/time that never actually appeared anywhere in the rep's own lines.
+      if(parsed.line && declarativeDaytime(parsed.line)){
+        const repEverNamedDaytime = transcripts[key].filter(function(m){ return m.speaker==='rep'; }).some(function(m){ return DAYTIME_MENTION_RE.test(m.text); });
+        if(!repEverNamedDaytime){
+          const inventedTimeCorrectivePrompt = buildReplyPrompt(key)
+            + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") states or assumes a specific day or time that the rep has never actually said anywhere in this conversation -- you invented it out of nothing. The rep has not named, offered, or asked about any specific day or time yet. Rewrite the reply WITHOUT stating or assuming any day or time of your own -- react naturally to what the rep actually just said instead. If scheduling genuinely belongs in this reply, it is fine to show real interest or ask the rep a question back (for example what they had in mind), but never state or assume a specific day/time yourself before the rep has actually proposed one -- that is the rep\'s job to raise first, not yours. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          try{
+            const inventedTimeRetryResult = await sample(inventedTimeCorrectivePrompt, {modelTier:'default', cache:false});
+            const inventedTimeRetryParsed = parseReply(inventedTimeRetryResult && inventedTimeRetryResult.text);
+            if(inventedTimeRetryParsed && inventedTimeRetryParsed.line){ result = inventedTimeRetryResult; parsed = inventedTimeRetryParsed; }
+          } catch(inventedTimeErr){ /* if the retry call fails, just keep the original reply */ }
+        }
+      }
+
       // The model kept dodging a concrete scheduling offer ("mornings or afternoons") by asking an
       // unrelated question back or restating an old doubt instead of actually answering it, even with
       // an explicit rule (including named forbidden responses) telling it not to. One corrective retry,
