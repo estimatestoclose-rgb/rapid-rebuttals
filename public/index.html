@@ -541,7 +541,20 @@
   // on the win condition below, because the model kept awarding an immediate SOFTENING/RESOLVED win off
   // of plain composure alone, with no lead of any kind captured, directly against the leadGoal rule\'s
   // own explicit instruction not to do that.
-  const DAYTIME_MENTION_RE = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\btoday\b|\btonight\b|\btomorrow\b|\bthis (morning|afternoon|evening|weekend)\b|\bnext week\b|\b(morning|afternoon|evening|noon)\b|\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\bo'?clock\b/i;
+  // ROOT CAUSE found 2026-12-14 (Martin: 3 straight LOSSes on a cleanly-booked, repeatedly-confirmed
+  // "6:00" appointment -- "already_got_quote," re-confirmed FOUR times, still ran out the clock):
+  // this regex required an am/pm suffix on any digit time ("6:00pm") or the word "o'clock" ("six
+  // o'clock") to count a clock time at all. A bare "6:00", "at six", "by six", "around six" -- the
+  // single most natural, common way either side actually states a time in this app's real transcripts
+  // -- matched NOTHING. Every downstream win-detection check that gates on "has a real day/time
+  // actually been declared" (declarativeDaytime, mentionsOwnDaytime, repGenuinelyNamedDaytime, the
+  // hedge/flip-flop checks below) is built directly on this one regex, so a round built entirely
+  // around a bare "6:00"/"six" could never register ANY real lead evidence no matter how explicitly
+  // and repeatedly it was confirmed -- it was being downgraded back to HOLDING every single turn by
+  // the hasRealLeadEvidence gate, then running out the clock. Added the same bare-digit-time and
+  // preposition+spelled-hour alternatives CLOCK_TIME_RE already uses elsewhere in this file (same
+  // negative lookahead, to avoid "six days"/"six dollars" etc. false-matching as a time).
+  const DAYTIME_MENTION_RE = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\btoday\b|\btonight\b|\btomorrow\b|\bthis (morning|afternoon|evening|weekend)\b|\bnext week\b|\b(morning|afternoon|evening|noon)\b|\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\bo'?clock\b|\b(at|for|around|by)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))/i;
   // Found live: "I'm not making any decisions on money today" was read as her DECLARING "today" as a
   // real appointment day, purely because the word "today" appears in the sentence -- with no regard for
   // the "not ... today" negation right next to it. That false "declared day/time" then let the
