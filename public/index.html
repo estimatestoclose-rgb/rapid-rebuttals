@@ -212,6 +212,10 @@
       <span class="rapid-label">Rapid Fire</span>
       <button class="mode-toggle" id="seqToggle" type="button"><span class="switch" id="seqSwitch"><span class="knob"></span></span></button>
     </div>
+    <div class="mode-row rapid-row">
+      <span class="rapid-label">Lead With Your Pitch</span>
+      <button class="mode-toggle" id="openerToggle" type="button"><span class="switch" id="openerSwitch"><span class="knob"></span></span></button>
+    </div>
     <div class="obj-grid" id="objGrid"></div>
   </div>
   <div class="log" id="log" hidden></div>
@@ -904,6 +908,8 @@
   let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
+  let openerMode = false; // true: "Lead With Your Pitch" toggle is on -- new rounds wait for the rep's own cold-open line before showing the homeowner's scripted brush-off
+  let awaitingOpener = {}; // key -> true while a round in openerMode is still waiting on the rep's first (ungraded, unsent-to-model) opener line
   let scheduleYesRoll = {}; // key -> true (60% of rounds): say yes outright to a specific day/time the rep proposes.
                             // false (40%): have one genuine, ordinary conflict with whatever exact day/time the rep
                             // proposes and counter with a different specific one instead. Decided once per round, in
@@ -916,7 +922,7 @@
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
   let autoAdvanceInterval = null;
   let autoAdvanceRemaining = 0;
-  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; graceGranted[k] = false; });
+  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; graceGranted[k] = false; awaitingOpener[k] = false; });
 
   const homeScreenEl = document.getElementById('homeScreen');
   const statsRowEl = document.getElementById('statsRow');
@@ -935,6 +941,8 @@
   const nextBtn = document.getElementById('nextBtn');
   const seqToggle = document.getElementById('seqToggle');
   const seqSwitch = document.getElementById('seqSwitch');
+  const openerToggle = document.getElementById('openerToggle');
+  const openerSwitch = document.getElementById('openerSwitch');
   const resetBtn = document.getElementById('resetBtn');
   const copyBtn = document.getElementById('copyBtn');
   const bannerHost = document.getElementById('bannerHost');
@@ -1154,6 +1162,7 @@
   function renderHome(){
     renderStats();
     seqSwitch.classList.toggle('on', sequentialMode);
+    openerSwitch.classList.toggle('on', openerMode);
     // "Up next" always continues forward from whichever objection you played last --
     // picking one out of order just moves the pointer there, it never locks anything.
     const nextKey = current ? nextIncompleteKeyFrom(current) : nextIncompleteKey();
@@ -1194,7 +1203,9 @@
       card.addEventListener('click', ()=>{
         screen = 'drill'; current = key;
         restartObjection(key); renderAll();
-        speakLine(key, transcripts[key][0] && transcripts[key][0].text);
+        if(!awaitingOpener[key]){
+          speakLine(key, transcripts[key][0] && transcripts[key][0].text);
+        }
       });
       objGridEl.appendChild(card);
     });
@@ -1379,7 +1390,9 @@
     logEl.innerHTML = '';
     const msgs = transcripts[current];
     if(msgs.length === 0){
-      logEl.appendChild(bubbleRow('system', 'Scenario loaded. The homeowner will open with their objection -- read it, then reply as you would in a real doorstep conversation.'));
+      logEl.appendChild(bubbleRow('system', awaitingOpener[current]
+        ? 'Lead With Your Pitch is on. Open with your own door-knock line first -- the homeowner will answer with their objection right after.'
+        : 'Scenario loaded. The homeowner will open with their objection -- read it, then reply as you would in a real doorstep conversation.'));
     }
     let lastHomeownerIdx = -1;
     for(let i = msgs.length - 1; i >= 0; i--){ if(msgs[i].speaker === 'homeowner'){ lastHomeownerIdx = i; break; } }
@@ -1395,14 +1408,23 @@
     main.scrollTop = main.scrollHeight;
   }
 
+  // Pushes the homeowner's scripted opening brush-off. Split out of ensureStarted() so "Lead With
+  // Your Pitch" mode can call it AFTER the rep's own opener line already sits in the transcript --
+  // ensureStarted()'s own guard (transcripts[key].length === 0) would otherwise skip it once that
+  // opener line is no longer the first entry. Deliberately does NOT force-reset startedAt -- only
+  // sets it if it's not already running, so a round that started with the rep's own opener keeps
+  // ticking from that moment instead of rebasing the clock back to zero on her line.
+  function pushObjectionLine(key){
+    if(!startedAt[key]) startedAt[key] = Date.now();
+    // Some homeowners answer the door already in a good mood, some already annoyed --
+    // starts at one of these two, not a flat neutral default, for real variety. Mood 5
+    // (full-blown angry) is earned during the conversation, never the opening state.
+    moodScore[key] = Math.random() < 0.5 ? 1 : 4;
+    transcripts[key].push({speaker:'homeowner', text: OBJECTIONS[key].objectionLine, time: elapsed(key), mood: moodScore[key]});
+  }
   function ensureStarted(key){
     if(transcripts[key].length === 0){
-      startedAt[key] = Date.now();
-      // Some homeowners answer the door already in a good mood, some already annoyed --
-      // starts at one of these two, not a flat neutral default, for real variety. Mood 5
-      // (full-blown angry) is earned during the conversation, never the opening state.
-      moodScore[key] = Math.random() < 0.5 ? 1 : 4;
-      transcripts[key].push({speaker:'homeowner', text: OBJECTIONS[key].objectionLine, time: elapsed(key), mood: moodScore[key]});
+      pushObjectionLine(key);
     }
   }
 
@@ -1425,7 +1447,8 @@
     scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false;
     plantedFact[key] = pickPlantedFact();
     scheduleYesRoll[key] = Math.random() < 0.6;
-    ensureStarted(key);
+    awaitingOpener[key] = openerMode;
+    if(!awaitingOpener[key]){ ensureStarted(key); }
   }
 
   // Plain-text dump of the current objection's conversation so far, mood numbers included --
@@ -1505,7 +1528,9 @@
     const isEnded = ended[current];
     inputEl.disabled = isEnded;
     sendBtn.disabled = isEnded || busy;
-    inputEl.placeholder = isEnded ? 'Scenario complete — reset to try again' : 'Type what you’d say to the homeowner...';
+    inputEl.placeholder = isEnded
+      ? 'Scenario complete — reset to try again'
+      : (awaitingOpener[current] ? 'Open with your door-knock pitch...' : 'Type what you’d say to the homeowner...');
   }
 
   function renderScreen(){
@@ -1676,6 +1701,22 @@
     inputEl.value = '';
     autosize();
     renderLog(); renderGradeAvailability();
+
+    // Per Martin: "Lead With Your Pitch" mode -- the rep opens cold, in their own words, before the
+    // homeowner's scripted brush-off ever appears. The brush-off is the same fixed line either way
+    // (a real door-opener rarely heads it off, and keeping it fixed means every other check,
+    // resolutionGoal, and grading rule downstream is completely unaffected) -- this is just a
+    // realistic, ungraded cold-open the rep gets to practice first. Not sent to the model, not
+    // scored, and does not count against MAX_REP_TURNS -- the real round (and its full turn budget)
+    // starts fresh right where it always has, at her objection line.
+    if(awaitingOpener[key]){
+      awaitingOpener[key] = false;
+      pushObjectionLine(key);
+      renderAll();
+      speakLine(key, transcripts[key][transcripts[key].length-1].text);
+      inputEl.focus();
+      return;
+    }
 
     if(sampleState !== 'ready'){
       const waitMsg = sampleState === 'not_granted'
@@ -2654,6 +2695,12 @@
   });
   seqToggle.addEventListener('click', ()=>{
     sequentialMode = !sequentialMode;
+    renderAll();
+  });
+  openerToggle.addEventListener('click', ()=>{
+    // Only affects rounds started AFTER this is toggled -- restartObjection() reads openerMode
+    // fresh each time a card is clicked, so a round already in progress is never changed mid-flight.
+    openerMode = !openerMode;
     renderAll();
   });
   hardModeToggle.addEventListener('click', ()=>{
