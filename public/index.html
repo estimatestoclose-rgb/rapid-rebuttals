@@ -1940,36 +1940,61 @@
           // outright even though the rep never raised scheduling at all. Same "one retry isn't a
           // reliable guarantee" shape as the volunteer-scheduling and rep-name-ask bounces elsewhere --
           // now given the same retry -> sharper retry -> deterministic strip escalation they use.
+          // Found live 2026-12-14: the old version of this block only ran its deterministic fallback
+          // from inside the "attempt 2 produced output but it was still bad" branch -- if the SECOND
+          // retry's network call itself threw (timeout, rate limit, etc.) instead of returning a bad
+          // answer, that catch block was empty, so the fallback never ran at all and the invented
+          // day/time went out completely uncorrected. Confirmed live: on cant_afford_it's very first
+          // turn, with the rep's line containing no daytime words at all (repEverNamedDaytime false,
+          // so this block should have fired), the homeowner's reply "...with my husband home Thursday
+          // around six" shipped untouched and won the round outright. Restructured below so corrected
+          // tracks success explicitly and the deterministic fallback is reached whenever neither
+          // attempt produced a clean line, regardless of whether that attempt returned bad text or
+          // the network call failed outright.
+          let inventedTimeCorrected = false;
+          let inventedTimeAttempt1Line = null;
           const inventedTimeCorrectivePrompt = buildReplyPrompt(key)
             + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") states or assumes a specific day or time that the rep has never actually said anywhere in this conversation -- you invented it out of nothing. The rep has not named, offered, or asked about any specific day or time yet. Rewrite the reply WITHOUT stating or assuming any day or time of your own -- react naturally to what the rep actually just said instead. If scheduling genuinely belongs in this reply, it is fine to show real interest or ask the rep a question back (for example what they had in mind), but never state or assume a specific day/time yourself before the rep has actually proposed one -- that is the rep\'s job to raise first, not yours. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
           try{
             const inventedTimeRetryResult = await sample(inventedTimeCorrectivePrompt, {modelTier:'default', cache:false});
             const inventedTimeRetryParsed = parseReply(inventedTimeRetryResult && inventedTimeRetryResult.text);
-            if(inventedTimeRetryParsed && inventedTimeRetryParsed.line && !mentionsOwnDaytime(inventedTimeRetryParsed.line)){
-              result = inventedTimeRetryResult; parsed = inventedTimeRetryParsed;
-            } else {
-              const inventedTimeRetry2Source = (inventedTimeRetryParsed && inventedTimeRetryParsed.line) || parsed.line;
-              const inventedTimeCorrective2Prompt = buildReplyPrompt(key)
-                + '\n\nCORRECTION REQUIRED: your last attempt ("' + inventedTimeRetry2Source + '") STILL states or assumes a day or time, even though the rep has never named, offered, or asked about one anywhere in this conversation. This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to what the rep actually said, with absolutely no day, date, or time of any kind (no day-of-week, no "today/tomorrow/tonight", no morning/afternoon/evening/noon, no clock time) anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
-              try{
-                const inventedTimeRetry2Result = await sample(inventedTimeCorrective2Prompt, {modelTier:'default', cache:false});
-                const inventedTimeRetry2Parsed = parseReply(inventedTimeRetry2Result && inventedTimeRetry2Result.text);
-                if(inventedTimeRetry2Parsed && inventedTimeRetry2Parsed.line && !mentionsOwnDaytime(inventedTimeRetry2Parsed.line)){
-                  result = inventedTimeRetry2Result; parsed = inventedTimeRetry2Parsed;
-                } else {
-                  // Both AI attempts still invented a day/time -- salvage deterministically by dropping
-                  // just the offending clause, same split-on-sentence-or-conjunction approach used by the
-                  // volunteer-scheduling fallback above, falling back to a short safe line if nothing
-                  // salvageable remains.
-                  const inventedTimeFallbackSource = (inventedTimeRetry2Parsed && inventedTimeRetry2Parsed.line) || inventedTimeRetry2Source;
-                  const inventedTimeClauses = inventedTimeFallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
-                  const inventedTimeKeptClauses = inventedTimeClauses.filter(function(clause){ return clause.trim() && !mentionsOwnDaytime(clause); });
-                  const inventedTimeStrippedLine = inventedTimeKeptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-                  parsed = Object.assign({}, parsed, { line: inventedTimeStrippedLine || "I hear you, but I'm still not sure about moving forward with this." });
-                }
-              } catch(inventedTimeErr2){ /* if the second retry call fails, fall through with whatever we have */ }
+            if(inventedTimeRetryParsed && inventedTimeRetryParsed.line){
+              inventedTimeAttempt1Line = inventedTimeRetryParsed.line;
+              if(!mentionsOwnDaytime(inventedTimeRetryParsed.line)){
+                result = inventedTimeRetryResult; parsed = inventedTimeRetryParsed; inventedTimeCorrected = true;
+              }
             }
-          } catch(inventedTimeErr){ /* if the retry call fails, leave the original reply -- the else branch above only runs for a successful-but-still-bad retry */ }
+          } catch(inventedTimeErr){ /* treat as a failed first attempt -- fall through to the second retry rather than giving up here */ }
+
+          if(!inventedTimeCorrected){
+            const inventedTimeRetry2Source = inventedTimeAttempt1Line || parsed.line;
+            let inventedTimeAttempt2Line = null;
+            const inventedTimeCorrective2Prompt = buildReplyPrompt(key)
+              + '\n\nCORRECTION REQUIRED: your last attempt ("' + inventedTimeRetry2Source + '") STILL states or assumes a day or time, even though the rep has never named, offered, or asked about one anywhere in this conversation. This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to what the rep actually said, with absolutely no day, date, or time of any kind (no day-of-week, no "today/tomorrow/tonight", no morning/afternoon/evening/noon, no clock time) anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+            try{
+              const inventedTimeRetry2Result = await sample(inventedTimeCorrective2Prompt, {modelTier:'default', cache:false});
+              const inventedTimeRetry2Parsed = parseReply(inventedTimeRetry2Result && inventedTimeRetry2Result.text);
+              if(inventedTimeRetry2Parsed && inventedTimeRetry2Parsed.line){
+                inventedTimeAttempt2Line = inventedTimeRetry2Parsed.line;
+                if(!mentionsOwnDaytime(inventedTimeRetry2Parsed.line)){
+                  result = inventedTimeRetry2Result; parsed = inventedTimeRetry2Parsed; inventedTimeCorrected = true;
+                }
+              }
+            } catch(inventedTimeErr2){ /* treat as a failed second attempt too -- the deterministic fallback below still has to run regardless of why this call didn't produce a clean line */ }
+
+            if(!inventedTimeCorrected){
+              // Both AI attempts either still invented a day/time or the network call itself failed --
+              // salvage deterministically either way, same split-on-sentence-or-conjunction approach
+              // used by the volunteer-scheduling fallback above, falling back to a short safe line if
+              // nothing salvageable remains. This now runs unconditionally whenever we reach here, so a
+              // dropped second network call can no longer leave the invented day/time uncorrected.
+              const inventedTimeFallbackSource = inventedTimeAttempt2Line || inventedTimeRetry2Source;
+              const inventedTimeClauses = inventedTimeFallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+              const inventedTimeKeptClauses = inventedTimeClauses.filter(function(clause){ return clause.trim() && !mentionsOwnDaytime(clause); });
+              const inventedTimeStrippedLine = inventedTimeKeptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+              parsed = Object.assign({}, parsed, { line: inventedTimeStrippedLine || "I hear you, but I'm still not sure about moving forward with this." });
+            }
+          }
         }
       }
 
@@ -1989,7 +2014,12 @@
       // regex's first pass because it only matched the contracted "he's"/"she's"/"they're", not the
       // plain pronoun "He" followed later by "usually" -- just as common a phrasing, maybe more so.
       // Added bare he/she/him/her/they as their own alternatives (not just contracted forms).
-      const HOUSEHOLD_AVAILABILITY_HINT_RE = /\b(husband|wife|spouse|partner|he'?s|she'?s|he|she|him|her|they'?re|they)\b[^.!?]{0,50}\b(usually|normally|typically|generally|always|often|not\s+home|home\s+(by|until|around|then)|around\s+then|back\s+(by|around))\b/i;
+      // Found live 2026-12-14: "husband home Thursday around six" slipped through because
+      // "home\s+(by|until|around|then)" required one of those words to come DIRECTLY after "home" --
+      // here a day name ("Thursday") sits in between, so it never matched at all. Widened to allow up
+      // to a few words between "home" and the by/until/around/then word, same tolerance already given
+      // to the person-word-to-availability-word gap.
+      const HOUSEHOLD_AVAILABILITY_HINT_RE = /\b(husband|wife|spouse|partner|he'?s|she'?s|he|she|him|her|they'?re|they)\b[^.!?]{0,50}\b(usually|normally|typically|generally|always|often|not\s+home|home\s+(\w+\s+){0,3}(by|until|around|then)|around\s+then|back\s+(by|around))\b/i;
       // Found live in re-verification, twice in a row: the first version of this check gated the
       // correction behind a semantic YES/NO classifier call, and when that call answered NO (plausible
       // any time a model call is asked to judge something this casual-sounding), NOTHING downstream ever
@@ -2000,34 +2030,53 @@
       // now the sole trigger, with the same retry -> sharper retry -> deterministic clause-strip
       // escalation already used by the invented-day/time and volunteer-scheduling checks elsewhere.
       if(parsed.line && HOUSEHOLD_AVAILABILITY_HINT_RE.test(parsed.line)){
+        // Found live 2026-12-14: same structural flaw as the invented-day/time block above -- the
+        // deterministic fallback only lived inside the "attempt 2 came back but was still bad" branch,
+        // so a thrown second network call skipped it entirely and the household-availability leak went
+        // out uncorrected. Restructured the same way: track success explicitly and always reach the
+        // fallback when neither attempt produced a clean line, whatever the reason.
+        let householdCorrected = false;
+        let householdAttempt1Line = null;
         const householdAvailabilityCorrectivePrompt = buildReplyPrompt(key)
           + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") reveals a recurring pattern of when someone in the household is normally home or available (for example naming when a spouse usually gets home, is normally around, or similar routine-schedule detail). A real homeowner does not volunteer that kind of detail to a stranger at the door, even casually or as the reason for a preference -- it gives away more than she needs to. Rewrite the reply so it still reacts naturally to the rep\'s line -- including still expressing your own direct preference if the rep asked for one (e.g., which time of day generally works better for you, or a flat "I\'d need to check") -- but with no mention of when anyone else is routinely or usually home or available. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
           const householdAvailabilityRetryResult = await sample(householdAvailabilityCorrectivePrompt, {modelTier:'default', cache:false});
           const householdAvailabilityRetryParsed = parseReply(householdAvailabilityRetryResult && householdAvailabilityRetryResult.text);
-          if(householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdAvailabilityRetryParsed.line)){
-            result = householdAvailabilityRetryResult; parsed = householdAvailabilityRetryParsed;
-          } else {
-            const householdRetry2Source = (householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line) || parsed.line;
-            const householdCorrective2Prompt = buildReplyPrompt(key)
-              + '\n\nCORRECTION REQUIRED: your last attempt ("' + householdRetry2Source + '") STILL reveals a recurring household-availability pattern (when a spouse or anyone else is usually home or around). This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to the rep\'s current line ("' + text + '"), with absolutely no mention of when anyone else is routinely or usually home or available, even phrased casually. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
-            try{
-              const householdRetry2Result = await sample(householdCorrective2Prompt, {modelTier:'default', cache:false});
-              const householdRetry2Parsed = parseReply(householdRetry2Result && householdRetry2Result.text);
-              if(householdRetry2Parsed && householdRetry2Parsed.line && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdRetry2Parsed.line)){
-                result = householdRetry2Result; parsed = householdRetry2Parsed;
-              } else {
-                // Both AI attempts still leaked it -- salvage deterministically, same split-on-clause
-                // approach used by every other fallback in this file.
-                const householdFallbackSource = (householdRetry2Parsed && householdRetry2Parsed.line) || householdRetry2Source;
-                const householdClauses = householdFallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
-                const householdKeptClauses = householdClauses.filter(function(clause){ return clause.trim() && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(clause); });
-                const householdStrippedLine = householdKeptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-                parsed = Object.assign({}, parsed, { line: householdStrippedLine || "I'd need to check and get back to you on that." });
-              }
-            } catch(householdRetry2Err){ /* if the second retry call fails, fall through with whatever we have */ }
+          if(householdAvailabilityRetryParsed && householdAvailabilityRetryParsed.line){
+            householdAttempt1Line = householdAvailabilityRetryParsed.line;
+            if(!HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdAvailabilityRetryParsed.line)){
+              result = householdAvailabilityRetryResult; parsed = householdAvailabilityRetryParsed; householdCorrected = true;
+            }
           }
-        } catch(householdAvailabilityRetryErr){ /* if the retry call fails, leave the original reply */ }
+        } catch(householdAvailabilityRetryErr){ /* treat as a failed first attempt -- fall through to the second retry rather than giving up here */ }
+
+        if(!householdCorrected){
+          const householdRetry2Source = householdAttempt1Line || parsed.line;
+          let householdAttempt2Line = null;
+          const householdCorrective2Prompt = buildReplyPrompt(key)
+            + '\n\nCORRECTION REQUIRED: your last attempt ("' + householdRetry2Source + '") STILL reveals a recurring household-availability pattern (when a spouse or anyone else is usually home or around). This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that reacts only to the rep\'s current line ("' + text + '"), with absolutely no mention of when anyone else is routinely or usually home or available, even phrased casually. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          try{
+            const householdRetry2Result = await sample(householdCorrective2Prompt, {modelTier:'default', cache:false});
+            const householdRetry2Parsed = parseReply(householdRetry2Result && householdRetry2Result.text);
+            if(householdRetry2Parsed && householdRetry2Parsed.line){
+              householdAttempt2Line = householdRetry2Parsed.line;
+              if(!HOUSEHOLD_AVAILABILITY_HINT_RE.test(householdRetry2Parsed.line)){
+                result = householdRetry2Result; parsed = householdRetry2Parsed; householdCorrected = true;
+              }
+            }
+          } catch(householdRetry2Err){ /* treat as a failed second attempt too -- the deterministic fallback below still has to run regardless of why this call didn't produce a clean line */ }
+
+          if(!householdCorrected){
+            // Both AI attempts either still leaked it or the network call itself failed -- salvage
+            // deterministically either way, same split-on-clause approach used by every other fallback
+            // in this file. Runs unconditionally whenever we reach here.
+            const householdFallbackSource = householdAttempt2Line || householdRetry2Source;
+            const householdClauses = householdFallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+            const householdKeptClauses = householdClauses.filter(function(clause){ return clause.trim() && !HOUSEHOLD_AVAILABILITY_HINT_RE.test(clause); });
+            const householdStrippedLine = householdKeptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+            parsed = Object.assign({}, parsed, { line: householdStrippedLine || "I'd need to check and get back to you on that." });
+          }
+        }
       }
 
       // The model kept dodging a concrete scheduling offer ("mornings or afternoons") by asking an
