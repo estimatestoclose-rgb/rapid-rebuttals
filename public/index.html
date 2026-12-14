@@ -1798,6 +1798,29 @@
         } catch(selfScheduleErr){ /* if either check call fails, just keep the original reply */ }
       }
 
+      // Found live: the scheduleYesRoll[key]===false branch's own instructions say that once she has
+      // declined ONE specific day/time, she is done being difficult about scheduling specifically --
+      // the very next specific offer gets a plain yes. The model still declined a SECOND specific
+      // offer in the same round anyway ("Thursday at 10 is a bit tight for me too...), which teaches
+      // the rep the wrong lesson (that homeowners can keep bouncing specific offers indefinitely). The
+      // existing "did you actually engage with the offer" check above treats any genuine decline as a
+      // valid outcome regardless of whether it is her first or second one, so it did not catch this.
+      // Counting prior real declines in the transcript and forcing acceptance on the next offer once
+      // one has already happened.
+      if(!scheduleYesRoll[key] && (TWO_TIME_CHOICE_RE.test(text) || isSingleTimeOffer) && parsed.line){
+        const priorHomeownerDeclineCount = transcripts[key].filter(function(m){ return m.speaker==='homeowner' && SCHED_DECLINE_RE.test(m.text); }).length;
+        const thisReplyAccepts = declarativeDaytime(parsed.line) && !SCHED_DECLINE_RE.test(parsed.line);
+        if(priorHomeownerDeclineCount >= 1 && !thisReplyAccepts){
+          const secondDeclineCorrectivePrompt = buildReplyPrompt(key)
+            + '\n\nCORRECTION REQUIRED: you have already declined one specific day/time earlier this round. Per your own instructions, that means you are now done being difficult about scheduling specifically -- the very next specific day/time the rep proposes or confirms, you say yes to it plainly, with no further hedging, no second decline, and no asking for yet another option. Your planned reply ("' + parsed.line + '") declines again (or fails to clearly accept), which is not allowed this time. Rewrite it to accept the day/time the rep just offered ("' + text + '") plainly and warmly, with at most one ordinary logistical hedge like needing a family member home -- not a decline, not a counter-request for a different time. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          try{
+            const secondDeclineRetryResult = await sample(secondDeclineCorrectivePrompt, {modelTier:'default', cache:false});
+            const secondDeclineRetryParsed = parseReply(secondDeclineRetryResult && secondDeclineRetryResult.text);
+            if(secondDeclineRetryParsed && secondDeclineRetryParsed.line){ result = secondDeclineRetryResult; parsed = secondDeclineRetryParsed; }
+          } catch(secondDeclineErr){ /* if the retry call fails, just keep the original reply */ }
+        }
+      }
+
       // Found live: the shared rules already have a HARD RULE against stacking multiple unprompted
       // facts into one answer to a plain qualifying question (exact square footage, roof age, and a
       // list of separate issues all volunteered in a single reply to "what are you seeing with the
