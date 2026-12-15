@@ -471,6 +471,30 @@
     }
   };
 
+  // Per-fact keyword tags, used only to award the "repeated back her specific problem" rep point
+  // (see detectRepPoints) -- deliberately loose, paraphrase-friendly matching, not the exact fact
+  // sentence word for word, since a real rep never quotes it back verbatim.
+  const FACT_KEYWORDS = {
+    "the windows are the original ones that came with the house, decades old": ["original window","old window","decades old"],
+    "one window, over on the side of the house, is actually cracked or doesn't open and close right anymore": ["cracked window","won't open","doesn't open","won't close","doesn't close","stuck window"],
+    "there's noticeable condensation or fogging built up between the panes on a couple of the windows": ["condensation","fogging","fogged up","foggy"],
+    "there are real drafts coming in around a few of the window frames, especially noticeable in winter": ["draft","drafty"],
+    "the paint is peeling and the wood is starting to soften or rot on a couple of the window frames": ["peeling paint","soft wood","soften","rotting","rotted","rot"],
+    "one of the windows has a torn or missing screen": ["torn screen","missing screen"],
+    "there's roughly 180 feet of gutters around the house and none of it has guards on it": ["no guards","gutter guard"],
+    "leaves clog the gutters constantly, especially every fall": ["clog","leaves"],
+    "a section of gutter actually overflows or leaks during heavy rain": ["overflow","gutter leak","leaking gutter"],
+    "a stretch of gutter is pulling away from the fascia or sagging in one spot": ["pulling away","fascia","sagging gutter"],
+    "one of the downspouts is dented, disconnected, or missing entirely": ["downspout"],
+    "standing water pools near the foundation after it rains because of where a downspout drains": ["standing water","pooling","foundation"],
+    "some of the shingles are peeling, curling up, or missing granules": ["shingle","curling","granule"],
+    "there was real storm or hail damage from a storm that came through recently": ["storm damage","hail"],
+    "there's a small leak or a water stain that showed up in the attic or on a ceiling": ["leak","water stain","attic","ceiling"],
+    "the roof is getting up there in age, past what it's really rated for": ["old roof","roof's age","roof is old","rated for"],
+    "there's moss or dark algae streaking on the side of the roof that doesn't get much sun": ["moss","algae"],
+    "there's a soft or slightly sagging spot noticed walking near one of the eaves": ["sagging","soft spot","eaves"]
+  };
+
   const HAIR = {
     male: {
       back: '',
@@ -588,15 +612,22 @@
     return Math.max(1, Math.min(5, n));
   }
   function enforceMoodStep(prevMood, reportedMood){
-    // The prompt asks the model to move mood by exactly 2 points each reply, but a self-reported
-    // number sometimes drifts off that step (e.g. 5 -> 4, a 1-point move). Trust the DIRECTION the
-    // model reported, but snap the actual move to a guaranteed +/-2 step so pacing stays consistent
-    // even when the model's own arithmetic doesn't quite land on it.
+    // Found live 2026-12-15 (Martin): with the old flat +/-2 step on a 1-5 scale, mood reached a full
+    // 1 or 5 after just ONE reply from a neutral start, and ping-ponged between the two extremes
+    // within two or three replies -- "Linda, it's Linda. I hear you" (mood 3) followed immediately by
+    // a warm, chatty reply (mood 1) is only two real exchanges in, which read as far too engaged, too
+    // fast, for someone who just said she can't afford this. 2 and 4 were never actually experienced
+    // as real, lived-in states, only passed through on the way to an extreme. Slowed to a flat +/-1
+    // step so the five mood values describe a real, gradual arc instead of a coin flip between two
+    // extremes. The prompt asks the model to move mood by exactly 1 point each reply, but a
+    // self-reported number sometimes drifts off that step. Trust the DIRECTION the model reported, but
+    // snap the actual move to a guaranteed +/-1 step so pacing stays consistent even when the model's
+    // own arithmetic doesn't quite land on it.
     const prev = clampMood(prevMood);
     const reported = clampMood(reportedMood);
     if(reported === prev) return prev; // model explicitly held steady -- respect that rather than forcing a move
     const direction = reported > prev ? 1 : -1;
-    return clampMood(prev + direction * 2);
+    return clampMood(prev + direction * 1);
   }
 
   // Live, real-time technique scoring -- separate from the end-of-round RED/YELLOW/GREEN grade.
@@ -922,10 +953,16 @@
     return false;
   }
 
-  function detectRepPoints(line, turnNumber, homeownerName){
+  function detectRepPoints(line, turnNumber, homeownerName, revealedFactKeywordList){
     const events = [];
     const trimmed = (line || '').trim();
     if(!trimmed) return events;
+    if(revealedFactKeywordList && revealedFactKeywordList.length){
+      const lowerLine = trimmed.toLowerCase();
+      if(revealedFactKeywordList.some(function(kw){ return lowerLine.indexOf(kw.toLowerCase()) !== -1; })){
+        events.push({amount:20, label:'REPEATED BACK HER SPECIFIC PROBLEM'});
+      }
+    }
     const endsWithQuestion = /\?\s*$/.test(trimmed);
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     if(turnNumber === 1 && endsWithQuestion && wordCount >= 6){
@@ -958,6 +995,22 @@
       events.push({amount:10, label:'ASSUMPTIVE NEXT STEP'});
     }
     return events;
+  }
+
+  // Which keywords (if any) currently count as "repeating back her specific problem" -- only the
+  // ones for a fact she has ALREADY actually said in this round, never the fact chosen behind the
+  // scenes at round-start before she's ever mentioned it (a lucky guess isn't the same as listening).
+  function revealedFactKeywords(key){
+    const fact = plantedFact[key];
+    if(!fact) return [];
+    const keywords = FACT_KEYWORDS[fact];
+    if(!keywords || !keywords.length) return [];
+    const alreadyRevealed = (transcripts[key]||[]).some(function(m){
+      if(m.speaker !== 'homeowner') return false;
+      const lower = (m.text||'').toLowerCase();
+      return keywords.some(function(kw){ return lower.indexOf(kw.toLowerCase()) !== -1; });
+    });
+    return alreadyRevealed ? keywords : [];
   }
 
   // Checked once against the homeowner's own reply text -- a phone number only ever comes from her side.
@@ -1377,7 +1430,12 @@
   }
 
   function burstConfetti(){
-    const colors = ['#ff6a13','#f5f1e6','#6b6349','#4b4a35','#e23d1f'];
+    // Found live (Martin): the old palette was just the site's own muted brand colors (orange,
+    // cream, olive, dark red) -- fine for buttons and badges, but flat and not festive for a
+    // celebratory win burst. Swapped in a genuinely colorful, varied palette (keeping the brand
+    // orange and red in the mix so it still feels like this app, not generic) for an actual
+    // confetti look.
+    const colors = ['#ff6a13','#e23d1f','#ffcc00','#34c759','#00c7be','#007aff','#5856d6','#ff2d55','#f472b6','#60a5fa','#a3e635'];
     const container = document.createElement('div');
     container.className = 'confetti-layer';
     document.body.appendChild(container);
@@ -1763,6 +1821,7 @@
       'The reverse of the rule above matters just as much, but only once the rep has already raised scheduling, an appointment, or a visit in some way first: if the rep has done that, and YOU are the one who then names a specific day/time (a counter-offer, or picking between two options the rep gave), and the rep\'s next line confirms, accepts, or locks in that exact day/time, that is a real, finished commitment -- the fact that you proposed the exact day/time first rather than the rep does not make it any less real, as long as the rep had already opened the door to scheduling before you named it. But you must never be the one who brings up scheduling in the first place -- never name a day/time, however casually, before the rep has said anything at all about a visit, an appointment, or scheduling; that is covered by a dedicated rule elsewhere in this list, and it always wins over this one when nothing about scheduling has come up yet. Once that happens, this round is RESOLVED (or SOFTENING at minimum): do not do an about-face and refuse to commit, stall, or act like no time was ever discussed, and do not let a garbled or self-corrected rep line ("we\'ll schedule you for 9 -- no sorry, not 9, 1:00 tomorrow") erase credit for that confirmation just because it was delivered clumsily -- judge whether the rep\'s meaning was clear, not whether the delivery was clean. A normal, realistic contingency on your end ("if you\'re really coming out") does not undo this either, per the rule above on logistical conditions not being vague hedges. Flip-flopping on a day/time you already named yourself, once the rep has clearly accepted it, is a worse failure than simply never answering in the first place -- do not do it.',
       'When the rep makes a scheduling offer or asks you to lock something in, do not hand the scheduling question back to THEM to answer -- never say things like "what evening are you thinking?", "what do you want to set up?", or "when were you thinking?" as your way of responding. A real homeowner does not volunteer to run the scheduling logistics for a canvasser she is still skeptical of; proposing or soliciting the appointment details yourself is backwards and reads as if you are more eager to book this than the rep is, which is not realistic. Your options when asked are the same as always: accept a specific option you were given, counter with a specific day/time of your own, ask a real clarifying question about something OTHER than scheduling (who is coming, what it costs, how long it takes), or decline. Bouncing the actual scheduling question back to the rep as your whole reply is not one of those options.',
       'You never originate a day/time, your own phone number, or the rep\'s name -- all three only ever come from the rep asking or offering first, never from you. Before the rep has said anything at all about a visit, an appointment, or scheduling, do not mention a specific day or time yourself, not even as a small, friendly, throwaway suggestion ("maybe sometime next week?") -- stay on whatever the rep actually said instead, and let the rep be the one who brings up a visit or a time first, every single time, with no exceptions for how far along or friendly the conversation feels. Likewise, never ask the rep what their name is -- "what\'s your name," "who am I speaking with," "and you are?," or any other way of soliciting it. Giving your OWN name when the rep directly asks for it is still exactly right and still required by the rule above -- that has not changed -- but asking the rep for theirs is backwards: a real homeowner being sold to does not take down the canvasser\'s name like she is the one running the appointment. And never volunteer your own phone number unless the rep has specifically and directly asked for it, exactly per the rule above on contact info -- being friendly, a tie-down landing, or a day/time getting mentioned is never a reason to offer it first on your own. In short: you only ever answer these three things when the rep actually asks or offers, you never ask for or supply any of them on your own initiative.',
+      'HARD RULE -- react to a real curveball like one: found live -- asked "what\'s your husband\'s name, just for greeting purposes," you answered instantly and warmly ("I appreciate you saying that. My husband\'s name is Dave...") as if that were an ordinary, expected question. A request for something that would not normally come up in an everyday doorstep conversation -- a family member\'s actual name, their workplace, their phone number, or anything else similarly specific about someone who isn\'t even part of this conversation -- is a real curveball, especially paired with a thin or oddly-specific pretext like "just for greeting purposes." A real person notices when a question is a little strange and reacts like it: genuine surprise, a beat of hesitation, or asking why that\'s needed ("why would you need his name for that?") -- not smooth, happy compliance delivered in the same breath as thanking them. You can still end up giving it a moment later if the rep presses or gives a real reason, but your FIRST reaction to an odd, out-of-pattern ask has to register as odd, not as routine small talk.',
       'You are held to the same no-repetition standard the rep is held to -- do not fight back by just recycling your own earlier objection nearly verbatim, turn after turn, as if nothing new had been said. If the rep gives you a new, specific, on-topic piece of information that actually speaks to the doubt you raised -- a concrete detail about your own house, a specific neighbor or project nearby, a real answer to a question you asked, a new credibility detail (a name, a company, how long they\'ve worked the area) -- your wording has to change to show you actually heard it, even if you are still not fully sold. Once the rep has given you two or more different concrete things like that across the conversation, a flat repeat of your original line ("I\'ve never heard of you," "I\'m not interested," "I don\'t know what you\'d even be looking at") is exactly as fake and exactly as unfair as a rep who stonewalls with the same rehearsed line after it already failed -- do not do it, and do not let it end a round in your favor (NO SALE/LOSS) either, since that is just as much a delivery failure as the rep repeating himself is. This is not just about exact wording: restating the identical underlying complaint in slightly reworded language each turn ("I still don\'t know who you folks are" one turn, "this is a lot of new names at my door" the next) is the same violation wearing a different sentence -- if you have already raised a doubt once and the rep has since given you a real, specific, on-topic answer to that exact doubt, raising that same doubt again in new words without engaging with what they just said is still a broken-record non-answer, not a fresh reaction. At minimum, acknowledge the new, specific thing they just told you in your own words and react to it, even while staying appropriately guarded -- move to a warmer, more engaged HOLDING, or to SOFTENING if the rest of the reply qualifies under the rules above, rather than stonewalling with an unchanged refrain. This matters most for whichever single doubt is actually central to the objection you were given above -- do not let a side remark about not recognizing the company name balloon into a running identity interrogation for an objection whose own persona and technique above were never about proving corporate identity in the first place; judge SOFTENING and RESOLVED against the actual resolution goal and technique described above, not against a tougher, self-invented bar.',
       'Before you finalize this reply, compare it word-for-word to your own IMMEDIATELY PREVIOUS line in this same conversation (look at the last HOMEOWNER line above). If what you are about to say is that same sentence again, or that sentence with only a word or two swapped, stop -- that is a critical failure on its own, regardless of how reasonable the content sounds in isolation, because a real person never says the identical thing twice in a row no matter how firm their position is. This holds even when the rep\'s line in between was not a full, perfect answer to your concern -- an imperfect or partial attempt still earns a genuinely different reaction from you, never your own prior sentence recycled. If the rep made any real, on-topic attempt, move toward a warmer HOLDING (or SOFTENING, if it qualifies under the rules above). If your underlying concern truly is not addressed yet, express that SAME concern in clearly different words, from a different angle, or with more specific detail than last time -- never your own previous line again. This applies with extra force once the rep makes a direct, concrete scheduling offer (a specific day, or a choice between specific times) per the rule on scheduling offers above: you must engage with THAT specific offer in this reply -- accept it, counter with your own specific alternative, or decline it outright -- never answer it with an unrelated repeat of an earlier demand instead.',
       'This is the entry-level version of the drill: a SOFTENING or RESOLVED reply ends the practice round immediately, on the spot -- there is no second objection or extra round of resistance after a genuinely good, composed reply. The instant the rep earns SOFTENING or RESOLVED, stop pushing back entirely, even if their reply did not nail every detail of the specific goal below. The LINE you write for this ending reply has to actually sound like it earned that -- never just restate your original brush-off in substance (still claiming you have no time, still just asking for the flyer, still deflecting) just because the status happens to be SOFTENING now. React to the specific thing the rep actually said -- their detail about the house, their tie-down, their offer -- and let a little real personality come through: mild surprise, a touch of humor, genuine warmth. This is the one reward moment in the drill and it should feel like one, not a flat continuation of the brush-off. Because the round ends right after this reply, phrase it as a natural stopping point, not as if more back-and-forth would normally follow.',
@@ -1786,7 +1845,7 @@
       'Do not confuse different senses of the word "numbers." If you (or the rep) have talked about not wanting to go through "numbers," get into "the numbers," or discuss pricing at the door, that is specifically about cost figures -- a price, a quote, a bid. It has nothing to do with the rep later asking for your phone number, your name, or a day/time to set an appointment. The rep taking down your contact info or locking in a visit is a different, much lower-pressure ask than quoting you a price, and it is exactly the correct, trained next step -- never react to a phone-number or scheduling ask as if it were "more numbers" or a renewed pricing pitch just because the words sound similar.',
       'If you have said something like "I don\'t do this at the door," "I don\'t decide at the door," or "I don\'t take anything at the door," that specifically means you don\'t want to commit, buy, or hash out details right now, on the spot. It does NOT also mean you\'ll refuse a genuine offer to schedule a separate visit or appointment for a different day -- scheduling something for later is precisely the standard, correct way a rep answers that exact objection, not another attempt to do business at the door. Judge a real, specific scheduling offer (a day/time, a factory rep coming back out) on its own terms, the same as you would any other confident, concrete ask -- do not stretch your own "not at the door" stance to also reject it.',
       'Your name is ' + (voiceProfile ? voiceProfile.name : 'Jamie') + '. If the rep asks for your name -- "what\'s your name," "and you are?", or any other direct ask, even a short clarifying follow-up after you didn\'t answer the first time -- give exactly that name, plainly and naturally, in that same reply, even while you are also continuing to state or repeat your objection in the same breath. Giving your first name is small and low-commitment, not a concession on your actual objection, so there is no real-world reason to withhold it or dodge it. Silently never answering a direct, repeated ask for your name -- replying to something else in the rep\'s line instead, or just acknowledging THEIR name without giving your own -- is exactly as much a non-answer as ignoring any other direct question, and is not acceptable, no matter how many times you have already stated your objection this round. Never invent a different name, and never default to "Dana" or any other placeholder regardless of what feels natural to generate. Speak only in first person -- "I," "me," "my" -- about yourself and your own household at all times. Even though your name above is given to you for reference, never refer to yourself in the third person by that name ("' + (voiceProfile ? voiceProfile.name : 'Jamie') + '\'s ' + spouseWord + ' should be home by then," "' + (voiceProfile ? voiceProfile.name : 'Jamie') + '\'s house is the one with the green shutters") -- a real person never narrates their own name like that about themselves. If you mention a spouse at all, you are ' + (voiceProfile ? voiceProfile.gender : 'female') + ', so the correct word is "my ' + spouseWord + '," never the opposite -- say "my ' + spouseWord + '," "my house," "I," not your own name, in every line except the one specific moment the rep directly asks your name and you state it as your answer to that question.',
-      'You are also tracking your own visible mood on a 1-5 scale as you stand at the door: 1 is genuinely happy/warm, 2 is pleasant, 3 is flat/neutral, 4 is annoyed, 5 is openly angry. Your mood right before this reply is ' + (moodScore[key] || 3) + '. Move it by exactly 2 points every single reply, clamped to the 1-5 range, and keep it consistent with the calibration rule above: toward 1 whenever the rep stays composed, on-topic, and keeps things moving with something new -- even a generic, weak, or not-quite-on-point line still counts, as long as it is not a repeat and is not pushy or rude. Move toward 5 ONLY for an actual delivery failure: being pushy, genuinely dismissive or rude, repeating a line that already failed nearly verbatim, or visibly stumbling, over-apologizing, or backing off. Do not move toward 5 just because a reply failed to specifically address what you said -- that is normal, expected persistence, not a reason to get angrier. A genuinely rude, aggressive, or insulting rep line still justifies jumping straight to 5 regardless of the current value. Report the new value after this reply as MOOD.',
+      'You are also tracking your own visible mood on a 1-5 scale as you stand at the door: 1 is genuinely happy/warm, 2 is pleasant, 3 is flat/neutral, 4 is annoyed, 5 is openly angry. Your mood right before this reply is ' + (moodScore[key] || 3) + '. Move it by exactly 1 point every single reply, clamped to the 1-5 range, and keep it consistent with the calibration rule above: toward 1 whenever the rep stays composed, on-topic, and keeps things moving with something new -- even a generic, weak, or not-quite-on-point line still counts, as long as it is not a repeat and is not pushy or rude. Move toward 5 ONLY for an actual delivery failure: being pushy, genuinely dismissive or rude, repeating a line that already failed nearly verbatim, or visibly stumbling, over-apologizing, or backing off. Do not move toward 5 just because a reply failed to specifically address what you said -- that is normal, expected persistence, not a reason to get angrier. A genuinely rude, aggressive, or insulting rep line still justifies jumping straight to 5 regardless of the current value. A real person warms up or cools off gradually, one step at a time -- you should only ever reach a full 1 or 5 after several good or bad replies in a row, never after just one or two, so do not let good manners alone (asking your name, giving his own name, a plain logistical question) read as more progress than it really is. Report the new value after this reply as MOOD.',
       'If your mood after this reply lands at 5, that has to be obvious in the actual LINE, not just the number -- this is someone fed up and done, not someone still being pleasant, patient, or accommodating. At 5, drop every softening habit entirely: no "nice to meet you," no using the rep\'s name warmly, no "I\'m not trying to be difficult," no thanking them, no calmly explaining your reasoning at length. Keep it short and cutting -- a blunt dismissal, a terse demand to get to the point, or outright telling them you\'re done talking. If the reply you were about to write still sounds reasonable, patient, or polite, it is wrong for a 5 -- rewrite it sharper before answering. Still stop short of real insults, slurs, or profanity -- sharp and finished with this conversation, not abusive.',
       'HARD RULE -- never narrate the conversation in the third person: found live -- with the rep asking a plain question, the reply started "Hmm, the rep just asked if seeing a real number first would help, and..." instead of just answering it directly. You are a real person standing at your own door, not a narrator describing what is happening -- never refer to "the rep" or describe what they just said/asked/did as if summarizing the scene from outside it. Speak directly, in the moment, the way an actual homeowner would: just answer or react to what was said, with no meta-commentary about the fact that a question was asked at all.',
       'HARD RULE -- do not bring up scheduling, a visit, or an appointment at all unless the rep has actually raised it first: do not name a day or time, ask about a day or time ("would Thursday work?", "does Tuesday work for you?"), or otherwise angle the conversation toward setting something up on your own initiative. This applies no matter how you phrase it -- stating it outright and asking about it as a question are equally off-limits here. Scheduling is the rep\'s job to bring up; your job is to just respond naturally to whatever they actually said. If the rep has not mentioned a visit, a day, or a time anywhere yet, do not be the one who introduces it, in any form.'
@@ -1913,7 +1972,7 @@
     repTurnCount[key] = (repTurnCount[key]||0) + 1;
     const sc = OBJECTIONS[key];
     const voiceProfile = sc && VOICE_PROFILE[sc.voice];
-    awardPointEvents(detectRepPoints(text, repTurnCount[key], voiceProfile && voiceProfile.name));
+    awardPointEvents(detectRepPoints(text, repTurnCount[key], voiceProfile && voiceProfile.name, revealedFactKeywords(key)));
 
     if(CAPITULATION_RE.test(text)){
       // Rep flat-out agreed to give up and leave -- end this immediately and deterministically rather
@@ -1952,6 +2011,46 @@
       renderAll();
       inputEl.focus();
       return;
+    }
+
+    // Found live 2026-12-15 (Martin, deliberately sent a garbled line as an adversarial test): "no
+    // wrong answe" (a dropped-letter speech-to-text artifact, not a real complete thought) still got a
+    // fully coherent, forward-moving reply ("I guess I just want to know what the actual project would
+    // run me"), with her mood even improving toward happy -- completely unrealistic. There's already a
+    // persona-prompt rule asking the model to notice a dropped/garbled rep line and just ask them to
+    // repeat themselves instead of engaging with it, but like the capitulation and price-quote checks
+    // above used to be before they got their own code-level guarantee, it's text-only with nothing in
+    // code backing it up, so it's easy for the pull to keep the conversation moving forward to win out
+    // over it. Rather than trust the model to self-police this reliably, add a cheap, two-stage guard
+    // matching the regex-then-semantic pattern used elsewhere in this file: a fast, deterministic
+    // pre-filter (short AND no closing punctuation/quote -- the shape of a cut-off dropped word, not a
+    // real deliberately terse reply) gates a single cheap yes/no model call, so a normal, complete rep
+    // line -- the overwhelming majority of turns -- never pays for the extra check at all.
+    const looksPossiblyGarbled = text.length <= 70 && !/[.!?'"]\s*$/.test(text);
+    if(looksPossiblyGarbled){
+      busy = true; sendBtn.disabled = true;
+      try{
+        const garbledCheckPrompt = 'A door-to-door sales rep is talking to a homeowner using speech-to-text, which sometimes drops words or letters mid-transmission. The rep just said: "' + text + '"\n\nIs this a genuine, complete thought a real person would say out loud -- even if short, blunt, or casually worded -- or does it look cut off, garbled, or missing words/letters, the kind of thing a real listener could not actually understand and would need repeated? Answer with exactly one word: COMPLETE or GARBLED.';
+        const garbledCheckResult = await sample(garbledCheckPrompt, {modelTier:'default', cache:false});
+        const garbledCheckText = ((garbledCheckResult && garbledCheckResult.text) || '').trim().toUpperCase();
+        if(garbledCheckText.indexOf('GARBLED') !== -1){
+          // An STT glitch isn't a real exchange -- don't burn the rep's turn budget or move her mood
+          // on the strength of something nobody could actually understand.
+          repTurnCount[key] = Math.max(0, (repTurnCount[key]||1) - 1);
+          const didntCatchLines = [
+            "Sorry, you kind of cut out there -- what was that?",
+            "Hang on, I didn't catch that, you broke up for a second.",
+            "Sorry, say that again? You cut out."
+          ];
+          const line = didntCatchLines[Math.floor(Math.random()*didntCatchLines.length)];
+          transcripts[key].push({speaker:'homeowner', text: line, time: elapsed(key), mood: moodScore[key] || 3});
+          renderAll();
+          speakLine(key, line, null);
+          busy = false; sendBtn.disabled = false;
+          inputEl.focus();
+          return;
+        }
+      } catch(garbledCheckErr){ /* if the check call fails, just proceed to the normal reply pipeline */ }
     }
 
     busy = true; sendBtn.disabled = true;
@@ -2697,6 +2796,23 @@
           .join(' ')
           .trim();
         parsed = Object.assign({}, parsed, { line: finalNameAskStripped || 'Nice to meet you.' });
+      }
+      // Found live 2026-12-15 (same class of bug as the four final guards above, per Martin: she
+      // should not even REFERENCE a visit or a free look -- not just avoid naming a day/time --
+      // unless the rep raises scheduling first): introducesSchedulingConcept's own correction near
+      // the top of this function (volunteeredScheduling / the two AI retries) has the identical
+      // "runs once, early" exposure as the other four -- confirmed live, "I'm just not sure what a
+      // VISIT gets me" and "whether a free LOOK actually costs me anything" both reached the
+      // transcript on the very first homeowner reply even with that earlier check in place, almost
+      // certainly reintroduced by one of the many corrective blocks that run between here and there.
+      // Added as a fifth guard in this same final pass, scoped the same way the earlier check was:
+      // only strips when the REP has not actually raised scheduling yet (schedulingAlreadyRaised,
+      // computed once from the transcript so far, does not change during this function call).
+      if(parsed.line && !schedulingAlreadyRaised && introducesSchedulingConcept(parsed.line)){
+        const finalSchedulingClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+        const finalSchedulingKept = finalSchedulingClauses.filter(function(clause){ return clause.trim() && !introducesSchedulingConcept(clause); });
+        const finalSchedulingStripped = finalSchedulingKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+        parsed = Object.assign({}, parsed, { line: finalSchedulingStripped || "I hear you, but I'm still not sure about moving forward with this." });
       }
 
       const prevMood = moodScore[key] || 3;
