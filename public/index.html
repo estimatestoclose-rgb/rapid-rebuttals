@@ -2814,6 +2814,21 @@
         const finalSchedulingStripped = finalSchedulingKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
         parsed = Object.assign({}, parsed, { line: finalSchedulingStripped || "I hear you, but I'm still not sure about moving forward with this." });
       }
+      // Found live 2026-12-15, during a scripted sweep across every objection: VAGUE_ANYTIME_RE
+      // already exists and is already used, correctly, to stop a vague "send someone out" / "whenever
+      // works" line from falsely WINNING the round (it keeps scenarioStatus at 'holding') -- but
+      // nothing ever strips the actual WORDING, so the grading is right while the transcript itself
+      // still has her saying "if you want to send someone out for a free look, that's fine by me,"
+      // which is one of the exact phrases the HARD RULE above says she must never say. Same class of
+      // bug as the five final guards above (a check that only ever gated status/score, never the line
+      // itself) -- added as a sixth guard so the words on screen match what the engine already
+      // believes happened.
+      if(parsed.line && VAGUE_ANYTIME_RE.test(parsed.line)){
+        const finalVagueClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+        const finalVagueKept = finalVagueClauses.filter(function(clause){ return clause.trim() && !VAGUE_ANYTIME_RE.test(clause); });
+        const finalVagueStripped = finalVagueKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+        parsed = Object.assign({}, parsed, { line: finalVagueStripped || "I'd want an actual day and time before I agree to anything -- what did you have in mind?" });
+      }
 
       const prevMood = moodScore[key] || 3;
       let newMood = enforceMoodStep(prevMood, parsed.mood);
