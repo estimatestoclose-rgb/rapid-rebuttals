@@ -11,33 +11,24 @@
 <style>
   /* Layout: home screen is a grid of clickable objection cards; picking one opens a chat-style roleplay screen with a sticky composer; grading renders as a colored card in the transcript */
   :root{
-    --bg:#0b0b0a; --surface:#18160f; --border:#3a3222; --fg:#f5f1e6; --fg-muted:#b3a98f;
-    --accent:#ff6a13; --accent-fg:#0b0b0a; --rep-bubble:#ff6a13; --rep-fg:#0b0b0a;
-    --homeowner-bubble:#201d16; --homeowner-fg:#f5f1e6; --chip:#241f16; --danger:#e23d1f;
-    --camo-bg:#1a170f; --camo-1:#4b4a35; --camo-2:#2a261c; --camo-3:#6b6349;
-    color-scheme: dark;
+    --bg:#eef3fa; --surface:#ffffff; --border:#dbe6f2; --fg:#16233a; --fg-muted:#64758c;
+    --accent:#2f6fed; --accent-fg:#ffffff; --rep-bubble:#2f6fed; --rep-fg:#ffffff;
+    --homeowner-bubble:#eef3fa; --homeowner-fg:#16233a; --chip:#e7eef8; --danger:#e23d1f;
+    --hero-1:#0b1830; --hero-2:#1c4fc0; --hero-accent:#5b9bff; --hero-fg-muted:#aec3ea;
+    color-scheme: light;
   }
-  /* Product theme: Roofing is the default look (camo/orange) and is unchanged.
-     Gutters & Guards recolors into lighter greens; Windows recolors into blues.
-     The camo-strip pattern itself stays as a design motif across all three, just recolored. */
+  /* Product theme: Roofing is the default look (blue) and is unchanged.
+     Gutters & Guards recolors into greens; Windows keeps the base blue but shifted slightly. */
   :root[data-product="gutters"]{
-    --accent:#4fb86b; --accent-fg:#0b0b0a; --rep-bubble:#4fb86b; --rep-fg:#0b0b0a;
-    --camo-bg:#13190f; --camo-1:#4f7a4a; --camo-2:#223321; --camo-3:#7bab6a;
+    --accent:#16a34a; --accent-fg:#ffffff; --rep-bubble:#16a34a; --rep-fg:#ffffff;
   }
   :root[data-product="windows"]{
-    --accent:#3d8bff; --accent-fg:#ffffff; --rep-bubble:#3d8bff; --rep-fg:#ffffff;
-    --camo-bg:#10151d; --camo-1:#4a6a94; --camo-2:#20283a; --camo-3:#7fa8d6;
+    --accent:#2563eb; --accent-fg:#ffffff; --rep-bubble:#2563eb; --rep-fg:#ffffff;
   }
   .camo-strip{
-    height:10px; flex:0 0 auto;
-    background-color:var(--camo-bg);
-    background-image:
-      radial-gradient(circle at 8% 50%, var(--camo-1) 0 13px, transparent 14px),
-      radial-gradient(circle at 28% 15%, var(--camo-2) 0 16px, transparent 17px),
-      radial-gradient(circle at 48% 65%, var(--camo-3) 0 11px, transparent 12px),
-      radial-gradient(circle at 68% 25%, var(--camo-2) 0 15px, transparent 16px),
-      radial-gradient(circle at 88% 55%, var(--camo-1) 0 13px, transparent 14px);
-    background-size:140px 20px; background-repeat:repeat-x;
+    height:4px; flex:0 0 auto;
+    background-color:var(--border);
+    background-image:none;
   }
   *{box-sizing:border-box}
   [hidden]{display:none !important}
@@ -49,47 +40,62 @@
 
   header{flex:0 0 auto;border-bottom:1px solid var(--border);background:var(--surface)}
   .header-inner{padding-block:14px 10px;max-width:760px;margin:0 auto;position:relative}
-  .live-score{position:absolute;top:14px;right:0;font-family:"Oswald",sans-serif;font-weight:700;font-size:0.92rem;letter-spacing:.03em;color:var(--accent);background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px 12px;white-space:nowrap}
+  .live-score{position:absolute;top:14px;right:0;font-family:"Oswald",sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:.03em;color:var(--hero-1);background:#ffffff;border:1px solid rgba(0,0,0,0.05);border-radius:999px;padding:4px 12px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.08)}
   .point-toast-layer{position:fixed;top:70px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:1000}
   .point-toast{font-family:"Oswald",sans-serif;font-weight:700;letter-spacing:.03em;font-size:0.9rem;color:var(--accent-fg);background:var(--accent);border-radius:999px;padding:6px 16px;box-shadow:0 4px 14px rgba(0,0,0,0.35);text-transform:uppercase;animation:point-toast-pop 2.8s ease-out forwards;white-space:nowrap}
   .point-toast.big{font-size:1.1rem;padding:8px 20px}
   @keyframes point-toast-pop{0%{opacity:0;transform:translateY(6px) scale(0.85)}12%{opacity:1;transform:translateY(0) scale(1.08)}22%{transform:scale(1)}78%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-14px) scale(0.96)}}
   h1{font-size:1.25rem;margin:0 0 2px;text-transform:uppercase}
   .subtitle{font-size:0.8rem;color:var(--fg-muted);margin:0 0 4px}
-  .back-link{background:transparent;border:1px solid var(--accent);color:var(--accent);font-size:0.78rem;cursor:pointer;padding:7px 14px;text-align:left;font-weight:700;border-radius:8px;display:inline-block;margin:4px 0 2px;font-family:"Oswald",sans-serif;letter-spacing:.03em;text-transform:uppercase}
+  .back-link{background:var(--surface);border:1.5px solid var(--accent);color:var(--accent);font-size:0.78rem;cursor:pointer;padding:8px 16px 8px 12px;text-align:left;font-weight:700;border-radius:999px;display:inline-flex;align-items:center;gap:6px;margin:4px 0 2px;font-family:"Barlow",sans-serif;letter-spacing:.01em}
+  .back-link svg{width:15px;height:15px;flex:0 0 auto}
 
-  .brief{max-width:760px;margin:10px auto 0;font-size:0.82rem;color:var(--fg-muted);line-height:1.5;border-top:1px solid var(--border);padding-top:10px}
-  .brief b{color:var(--fg);font-weight:600}
-  .objection-tag{display:inline-block;font-size:0.7rem;letter-spacing:.04em;text-transform:uppercase;background:var(--chip);color:var(--fg-muted);padding:3px 8px;border-radius:5px;margin-bottom:6px}
+  .brief{max-width:760px;margin:12px auto 0}
+  .brief-callout{display:flex;gap:10px;align-items:flex-start;background:#eaf2ff;border:1px solid #cfe0fb;border-radius:12px;padding:12px 14px}
+  .brief-callout .bulb-circle{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:#dbe8ff;color:var(--accent);display:flex;align-items:center;justify-content:center}
+  .brief-callout .bulb-circle svg{width:17px;height:17px}
+  .brief-callout .brief-text{font-size:0.82rem;color:var(--fg-muted);line-height:1.5}
+  .brief-callout .brief-text b{color:var(--fg);font-weight:700}
+  .objection-tag{display:block;font-size:0.76rem;font-weight:700;color:var(--fg);margin-bottom:3px}
   .voice-tag{margin-left:6px}
   /* On small screens the coaching brief was eating too much vertical space above the chat log --
      tighten it up so the transcript (the thing you actually want visible) gets the room instead. */
-  @media (max-width:520px){ .brief{margin:6px auto 0;padding-top:6px;font-size:0.76rem;line-height:1.35} }
+  @media (max-width:520px){ .brief{margin:8px auto 0} .brief-callout{padding:10px 12px} }
 
   main{flex:1 1 auto;overflow-y:auto;min-height:0}
 
-  .obj-grid{max-width:760px;margin:16px auto 28px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
-  .obj-card{text-align:left;border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:6px;font-family:inherit;color:var(--fg)}
+  .section-header{max-width:760px;margin:22px auto 10px;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .section-header h2{font-size:1.1rem;margin:0;font-family:"Oswald",sans-serif;font-weight:700;color:var(--fg);text-transform:none}
+  .section-header .section-sub{font-size:0.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted);font-weight:600}
+  .obj-grid{max-width:760px;margin:0 auto 28px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+  .obj-card{text-align:left;border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:14px 16px;cursor:pointer;display:flex;align-items:center;gap:12px;font-family:inherit;color:var(--fg);box-shadow:0 1px 2px rgba(22,35,58,0.04)}
   .obj-card:hover{border-color:var(--accent)}
   .obj-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .obj-name{font-weight:700;font-size:0.95rem;font-family:"Oswald",sans-serif;letter-spacing:.01em}
+  .obj-icon{flex:0 0 auto;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+  .obj-icon svg{width:21px;height:21px}
+  .obj-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .obj-name{font-weight:700;font-size:0.95rem;font-family:"Barlow",sans-serif;letter-spacing:.01em}
   .obj-line{font-size:0.8rem;color:var(--fg-muted);font-style:italic;line-height:1.4}
   .obj-footer{display:flex;align-items:center;gap:6px;font-size:0.72rem;color:var(--fg-muted);margin-top:2px}
+  .obj-chevron{flex:0 0 auto;color:var(--fg-muted)}
+  .obj-chevron svg{width:18px;height:18px}
   .grade-dot{width:9px;height:9px;border-radius:50%;flex:0 0 auto}
   .grade-dot.red{background:#c0392b}
   .grade-dot.yellow{background:#d4a017}
   .grade-dot.green{background:#2e7d4f}
 
-  .mode-row{max-width:760px;margin:14px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.82rem;color:var(--fg-muted)}
-  .rapid-row{justify-content:flex-start;gap:12px}
-  .rapid-label{font-family:"Oswald",sans-serif;font-weight:700;font-size:1rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);text-shadow:0 0 10px color-mix(in srgb, var(--accent) 55%, transparent)}
+  .control-panel{max-width:760px;margin:16px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(22,35,58,0.04);display:flex;flex-direction:column;gap:14px}
+  .mode-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.82rem;color:var(--fg-muted)}
+  .rapid-row{justify-content:space-between;gap:12px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:9px 12px}
+  .rapid-label{display:inline-flex;align-items:center;gap:8px;font-family:"Barlow",sans-serif;font-weight:700;font-size:0.82rem;letter-spacing:.02em;text-transform:uppercase;color:var(--fg)}
+  .rapid-label svg{width:16px;height:16px;color:var(--accent);flex:0 0 auto}
   .mode-toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none;background:none;border:none;color:inherit;font:inherit;padding:0}
   .switch{width:34px;height:20px;border-radius:999px;background:var(--chip);border:1px solid var(--border);position:relative;transition:background .15s;flex:0 0 auto}
   .switch.on{background:var(--accent);border-color:var(--accent)}
-  .switch .knob{position:absolute;top:1px;left:1px;width:16px;height:16px;border-radius:50%;background:var(--fg-muted);transition:transform .15s}
-  .switch.on .knob{transform:translateX(14px);background:#0b0b0a}
+  .switch .knob{position:absolute;top:1px;left:1px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.3);transition:transform .15s}
+  .switch.on .knob{transform:translateX(14px)}
   .obj-card.locked{opacity:.4;cursor:not-allowed}
-  .obj-card.next-up{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+  .obj-card.next-up{border-color:var(--accent);background:#eaf2ff;box-shadow:0 0 0 1px var(--accent)}
   .all-done-note{max-width:760px;margin:0 auto;font-size:0.82rem;color:var(--accent);font-weight:600}
   .celebrate-banner{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:997;max-width:560px;width:calc(100% - 32px);background:var(--surface);border:1px solid var(--accent);border-radius:14px;padding:16px 44px 16px 20px;box-shadow:0 12px 32px rgba(0,0,0,0.5);animation:celebrate-in 0.45s cubic-bezier(.2,.9,.3,1.3)}
   .celebrate-banner.leaving{animation:celebrate-out 0.3s ease-in forwards}
@@ -100,8 +106,10 @@
   .celebrate-close{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--fg-muted);font-size:1.1rem;line-height:1;cursor:pointer;padding:6px 8px;border-radius:6px}
   .celebrate-close:hover{color:var(--fg);background:var(--bg)}
   @media (max-width:480px){.celebrate-banner{top:8px;padding:14px 40px 14px 16px}}
-  .stats-row{max-width:760px;margin:16px auto 0;display:flex;gap:20px;font-size:0.85rem;color:var(--fg)}
-  .stats-row b{color:var(--accent)}
+  .stats-row{display:flex;gap:10px}
+  .stat-block{flex:1 1 0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 12px;text-align:center}
+  .stat-block .stat-label{font-size:0.64rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted);font-weight:600}
+  .stat-block .stat-value{font-size:1.15rem;font-weight:700;color:var(--accent);font-family:"Oswald",sans-serif}
 
   .log{max-width:760px;margin:0 auto;padding:18px 0 8px;display:flex;flex-direction:column;gap:14px}
   .row{display:flex;gap:10px;max-width:86%}
@@ -110,9 +118,9 @@
   .row.system{align-self:center;max-width:95%}
   .avatar{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;font-family:"Oswald",sans-serif;letter-spacing:.02em}
   .row.rep .avatar{background:var(--rep-bubble);color:var(--rep-fg)}
-  .row.homeowner .avatar{background:none;color:var(--fg);width:176px;height:176px}
-  @media (max-width:520px){.row.homeowner .avatar{width:100px;height:100px}}
-  .row.homeowner .avatar svg{display:block;width:100%;height:100%}
+  .sticky-avatar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;justify-content:center;padding:10px 0 12px;margin-bottom:2px}
+  .sticky-avatar .avatar.photo{width:96px;height:96px;border-radius:16px;box-shadow:0 10px 22px -10px rgba(22,35,58,0.35)}
+  @media (max-width:520px){.sticky-avatar .avatar.photo{width:76px;height:76px}}
   .mouth-shape{transform-box:fill-box;transform-origin:50% 50%}
   .avatar.talking .mouth-shape{animation:mouth-talk .32s ease-in-out infinite}
   @keyframes mouth-talk{0%,100%{transform:scaleY(1)}20%{transform:scaleY(1.9)}45%{transform:scaleY(.1)}70%{transform:scaleY(1.55)}}
@@ -165,39 +173,78 @@
   footer{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding-bottom:max(10px, env(safe-area-inset-bottom,0px))}
   .composer-inner{max-width:760px;margin:0 auto;padding-top:10px;display:flex;flex-direction:column;gap:8px}
   .actions-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-  .reset-link{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);font-size:0.74rem;font-weight:700;cursor:pointer;padding:0 14px;height:34px;border-radius:8px;font-family:"Oswald",sans-serif;letter-spacing:.05em;text-transform:uppercase}
+  .reset-link{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);color:var(--fg-muted);font-size:0.76rem;font-weight:600;cursor:pointer;padding:0 14px;height:36px;border-radius:999px;font-family:"Barlow",sans-serif}
+  .reset-link svg{width:15px;height:15px;flex:0 0 auto}
   .reset-link:hover{border-color:var(--accent);color:var(--accent)}
-  .coach-btn{border:1px solid var(--accent);background:transparent;color:var(--accent);font-size:0.78rem;font-weight:700;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:"Oswald",sans-serif;letter-spacing:.03em;text-transform:uppercase}
+  .coach-btn{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--accent);background:transparent;color:var(--accent);font-size:0.78rem;font-weight:700;border-radius:999px;padding:0 14px;height:36px;cursor:pointer;font-family:"Barlow",sans-serif}
+  .coach-btn svg{width:15px;height:15px;flex:0 0 auto}
   .coach-btn:disabled{opacity:.4;cursor:not-allowed}
-  .input-row{display:flex;gap:8px;align-items:flex-end}
-  textarea{flex:1;min-width:0;resize:none;border:1px solid var(--border);background:var(--bg);color:var(--fg);border-radius:12px;padding:10px 12px;font-size:0.92rem;font-family:inherit;max-height:110px}
+  .input-row{display:flex;gap:8px;align-items:center}
+  textarea{flex:1;min-width:0;resize:none;border:1px solid var(--border);background:var(--surface);color:var(--fg);border-radius:999px;padding:10px 16px;font-size:0.92rem;font-family:inherit;max-height:110px}
   textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
-  .send-btn{flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:10px;padding:0 16px;height:40px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Oswald",sans-serif;letter-spacing:.03em;text-transform:uppercase}
+  .send-btn{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:0 18px;height:42px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
+  .send-btn svg{width:15px;height:15px;flex:0 0 auto}
   .send-btn:disabled{opacity:.4;cursor:not-allowed}
-  .mic-btn{flex:0 0 auto;width:40px;height:40px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--fg-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+  .mic-btn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:1px solid var(--border);background:var(--bg);color:var(--fg-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
   .mic-btn.listening{background:var(--danger);border-color:var(--danger);color:#fff;animation:pulse 1.2s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
-  .left-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-  .voice-toggle{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);width:34px;height:34px;border-radius:8px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:0 0 auto}
+  .left-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .voice-toggle{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:0 0 auto}
   .voice-toggle.voice-on{border-color:var(--accent);color:var(--accent)}
 
-  .product-row{max-width:760px;margin:14px auto 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .product-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .product-label{font-size:0.78rem;color:var(--fg-muted)}
-  .product-btn{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);color:var(--fg-muted);font-size:0.78rem;font-weight:600;padding:7px 12px;border-radius:999px;cursor:pointer;font-family:"Barlow",sans-serif}
+  .product-btn{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1.5px solid var(--border);color:var(--fg-muted);font-size:0.78rem;font-weight:700;padding:8px 14px;border-radius:999px;cursor:pointer;font-family:"Barlow",sans-serif}
   .product-btn svg{width:15px;height:15px;flex:0 0 auto}
-  .product-btn.active{border-color:var(--accent);color:var(--fg);background:color-mix(in srgb, var(--accent) 16%, var(--surface))}
+  .product-btn.active{border-color:var(--accent);color:var(--accent-fg);background:var(--accent)}
   .product-badge{display:none;align-items:center;gap:6px;font-size:0.76rem;color:var(--accent);font-weight:700;margin:2px 0 0;letter-spacing:.02em;text-transform:uppercase}
   .product-badge.shown{display:inline-flex}
   .product-badge svg{width:16px;height:16px}
+
+  header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2));border-bottom:none;position:relative;overflow:hidden}
+  header.drill-mode{background:var(--surface);border-bottom:1px solid var(--border)}
+  .hero-deco{position:absolute;inset:0;width:100%;height:100%;opacity:0.5;pointer-events:none}
+  header.drill-mode .hero-deco{display:none}
+  .header-inner{position:relative;z-index:1}
+  .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:40px 0 14px}
+  .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
+  .hero-title .accent{color:var(--hero-accent)}
+  .hero-tagline{margin-top:6px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em;margin-top:30px}
+  .hero-blurb b{color:#fff;display:block}
+  @media (max-width:520px){ .hero-blurb{display:none} }
+  .plain-title{font-size:1.1rem;margin:14px 0 2px;color:var(--fg);text-transform:none;display:none}
+  header.drill-mode .plain-title{display:block}
 </style>
 </head>
 <body>
-<header class="gutter">
+<header class="gutter" id="siteHeader">
   <div class="header-inner">
-    <h1>The Canvassing Objection Drill</h1>
+    <div class="hero-banner" id="headerBanner">
+      <svg class="hero-deco" viewBox="0 0 900 160" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+        <rect x="0" y="118" width="900" height="42" fill="#ffffff" opacity="0.05"/>
+        <polygon points="60,118 100,78 140,118" fill="#ffffff" opacity="0.07"/>
+        <rect x="70" y="118" width="60" height="0" fill="none"/>
+        <rect x="150" y="96" width="46" height="22" fill="#ffffff" opacity="0.06"/>
+        <polygon points="150,96 173,74 196,96" fill="#ffffff" opacity="0.08"/>
+        <rect x="700" y="90" width="52" height="28" fill="#ffffff" opacity="0.06"/>
+        <polygon points="700,90 726,64 752,90" fill="#ffffff" opacity="0.08"/>
+        <rect x="790" y="104" width="40" height="14" fill="#ffffff" opacity="0.05"/>
+        <circle cx="830" cy="40" r="26" fill="#ffffff" opacity="0.08"/>
+      </svg>
+      <div class="hero-titles">
+        <h1 class="hero-title">The Canvassing<br><span class="accent">Objection Drill</span></h1>
+        <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+      </div>
+      <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
+    </div>
+    <h2 class="plain-title">The Canvassing Objection Drill</h2>
     <div class="product-badge" id="productBadge"></div>
     <div class="live-score" id="liveScore">&#9733; 0</div>
-    <button class="back-link" id="backBtn" type="button" hidden>&larr; All objections</button>
+    <button class="back-link" id="backBtn" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      All objections
+    </button>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
       <span>Hard mode &mdash; tougher pushback, +50 bonus for a win.</span>
@@ -209,19 +256,25 @@
 
 <main class="gutter">
   <div id="homeScreen">
-    <div class="product-row">
-      <button class="product-btn" id="productBtnWindows" type="button" data-product="windows"></button>
-      <button class="product-btn" id="productBtnGutters" type="button" data-product="gutters"></button>
-      <button class="product-btn" id="productBtnRoofing" type="button" data-product="roofing"></button>
+    <div class="control-panel">
+      <div class="product-row">
+        <button class="product-btn" id="productBtnWindows" type="button" data-product="windows"></button>
+        <button class="product-btn" id="productBtnGutters" type="button" data-product="gutters"></button>
+        <button class="product-btn" id="productBtnRoofing" type="button" data-product="roofing"></button>
+      </div>
+      <div class="stats-row" id="statsRow"></div>
+      <div class="mode-row rapid-row">
+        <span class="rapid-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Rapid Fire</span>
+        <button class="mode-toggle" id="seqToggle" type="button"><span class="switch" id="seqSwitch"><span class="knob"></span></span></button>
+      </div>
+      <div class="mode-row rapid-row">
+        <span class="rapid-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Lead With Your Pitch</span>
+        <button class="mode-toggle" id="openerToggle" type="button"><span class="switch" id="openerSwitch"><span class="knob"></span></span></button>
+      </div>
     </div>
-    <div class="stats-row" id="statsRow"></div>
-    <div class="mode-row rapid-row">
-      <span class="rapid-label">Rapid Fire</span>
-      <button class="mode-toggle" id="seqToggle" type="button"><span class="switch" id="seqSwitch"><span class="knob"></span></span></button>
-    </div>
-    <div class="mode-row rapid-row">
-      <span class="rapid-label">Lead With Your Pitch</span>
-      <button class="mode-toggle" id="openerToggle" type="button"><span class="switch" id="openerSwitch"><span class="knob"></span></span></button>
+    <div class="section-header">
+      <h2>Pick an objection to practice</h2>
+      <div class="section-sub">Real objections. Real responses. Greater confidence.</div>
     </div>
     <div class="obj-grid" id="objGrid"></div>
   </div>
@@ -235,19 +288,31 @@
   <div class="composer-inner">
     <div class="actions-row">
       <div class="left-actions">
-        <button class="reset-link" id="copyBtn" type="button" title="Copy this conversation as text">Copy</button>
-        <button class="reset-link" id="resetBtn" type="button">Reset</button>
+        <button class="reset-link" id="copyBtn" type="button" title="Copy this conversation as text">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          <span id="copyBtnLabel">Copy</span>
+        </button>
+        <button class="reset-link" id="resetBtn" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+          <span>Reset</span>
+        </button>
         <button class="voice-toggle" id="voiceToggleBtn" type="button" hidden aria-label="Toggle voice replies" title="Voice replies"></button>
       </div>
       <button class="coach-btn" id="nextBtn" type="button" hidden>Next objection &rarr;</button>
-      <button class="coach-btn" id="gradeBtn" type="button" disabled>Get my grade</button>
+      <button class="coach-btn" id="gradeBtn" type="button" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Get my grade</span>
+      </button>
     </div>
     <div class="input-row">
       <button class="mic-btn" id="micBtn" type="button" hidden aria-pressed="false" aria-label="Dictate your line" title="Dictate your line">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
       </button>
       <textarea id="input" rows="1" placeholder="Type what you'd say to the homeowner..."></textarea>
-      <button class="send-btn" id="sendBtn" type="button">Send</button>
+      <button class="send-btn" id="sendBtn" type="button">
+        <span>Send</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+      </button>
     </div>
   </div>
 </footer>
@@ -959,6 +1024,9 @@
   const openerSwitch = document.getElementById('openerSwitch');
   const resetBtn = document.getElementById('resetBtn');
   const copyBtn = document.getElementById('copyBtn');
+  const copyBtnLabel = document.getElementById('copyBtnLabel');
+  const headerBannerEl = document.getElementById('headerBanner');
+  const siteHeaderEl = document.getElementById('siteHeader');
   const bannerHost = document.getElementById('bannerHost');
   const micBtn = document.getElementById('micBtn');
   const voiceToggleBtn = document.getElementById('voiceToggleBtn');
@@ -1133,7 +1201,10 @@
   }
 
   function renderStats(){
-    statsRowEl.innerHTML = 'Score: <b>' + score + '</b> &nbsp;&nbsp; Streak: <b>' + streak + '</b> (best ' + bestStreak + ')';
+    statsRowEl.innerHTML =
+      '<div class="stat-block"><div class="stat-label">Score</div><div class="stat-value">' + score + '</div></div>' +
+      '<div class="stat-block"><div class="stat-label">Streak</div><div class="stat-value">' + streak + '</div></div>' +
+      '<div class="stat-block"><div class="stat-label">Best</div><div class="stat-value">' + bestStreak + '</div></div>';
     updateLiveScore();
   }
 
@@ -1173,6 +1244,19 @@
     events.forEach(ev => awardPoints(ev.amount, ev.label));
   }
 
+  const OBJ_ICONS = {
+    cant_afford_it: { bg:'#fef3c7', fg:'#d97706', svg:'<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
+    already_got_quote: { bg:'#ede9fe', fg:'#7c3aed', svg:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>' },
+    no_time: { bg:'#dcfce7', fg:'#16a34a', svg:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>' },
+    spouse_not_home: { bg:'#fee2e2', fg:'#ef4444', svg:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>' },
+    price_at_door: { bg:'#fce7f3', fg:'#db2777', svg:'<path d="M20.59 13.41 11 3.83V2H9.17L1 10.17 10.83 20z"/><line x1="7" y1="7" x2="7.01" y2="7"/>' },
+    leave_your_card: { bg:'#ccfbf1', fg:'#0d9488', svg:'<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>' },
+    never_heard_of_you: { bg:'#ede9fe', fg:'#7c3aed', svg:'<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/>' },
+    seen_you_around: { bg:'#dbeafe', fg:'#2f6fed', svg:'<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>' },
+    not_interested: { bg:'#e2e8f0', fg:'#475569', svg:'<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>' }
+  };
+  const CHEVRON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
+
   function renderHome(){
     renderStats();
     seqSwitch.classList.toggle('on', sequentialMode);
@@ -1191,6 +1275,14 @@
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'obj-card' + (isNext ? ' next-up' : '');
+      const iconInfo = OBJ_ICONS[key] || OBJ_ICONS.not_interested;
+      const iconDiv = document.createElement('div');
+      iconDiv.className = 'obj-icon';
+      iconDiv.style.background = iconInfo.bg;
+      iconDiv.style.color = iconInfo.fg;
+      iconDiv.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+iconInfo.svg+'</svg>';
+      const bodyDiv = document.createElement('div');
+      bodyDiv.className = 'obj-body';
       const nameDiv = document.createElement('div');
       nameDiv.className = 'obj-name';
       nameDiv.textContent = sc.name;
@@ -1213,7 +1305,11 @@
       } else {
         footDiv.textContent = isNext ? 'Up next' : 'Not tried yet';
       }
-      card.appendChild(nameDiv); card.appendChild(lineDiv); card.appendChild(footDiv);
+      bodyDiv.appendChild(nameDiv); bodyDiv.appendChild(lineDiv); bodyDiv.appendChild(footDiv);
+      const chevronDiv = document.createElement('div');
+      chevronDiv.className = 'obj-chevron';
+      chevronDiv.innerHTML = CHEVRON_SVG;
+      card.appendChild(iconDiv); card.appendChild(bodyDiv); card.appendChild(chevronDiv);
       card.addEventListener('click', ()=>{
         screen = 'drill'; current = key;
         restartObjection(key); renderAll();
@@ -1233,10 +1329,11 @@
     // on mobile especially it was pushing the chat transcript (the thing you actually want to see
     // right after finishing) half off the screen. Collapse down to just the objection name once
     // ended[current] is true; keep the full coaching line while the round is still live.
+    const bulbSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="18" x2="15" y2="18"/><line x1="10" y1="22" x2="14" y2="22"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>';
     if(ended[current]){
-      briefEl.innerHTML = '<span class="objection-tag">'+escapeHtml(sc.name)+'</span>';
+      briefEl.innerHTML = '<div class="brief-callout"><div class="bulb-circle">'+bulbSvg+'</div><div class="brief-text"><span class="objection-tag">'+escapeHtml(sc.name)+'</span></div></div>';
     } else {
-      briefEl.innerHTML = '<span class="objection-tag">'+escapeHtml(sc.name)+'</span><br><b>What to listen for:</b> '+escapeHtml(sc.brief);
+      briefEl.innerHTML = '<div class="brief-callout"><div class="bulb-circle">'+bulbSvg+'</div><div class="brief-text"><span class="objection-tag">'+escapeHtml(sc.name)+'</span><b>What to listen for:</b> '+escapeHtml(sc.brief)+'</div></div>';
     }
   }
 
@@ -1373,18 +1470,6 @@
       row.appendChild(card);
       return row;
     }
-    const avatar = document.createElement('div');
-    avatar.className = 'avatar';
-    if(speaker === 'rep'){
-      avatar.textContent = 'YOU';
-    } else {
-      const curSc = OBJECTIONS[current];
-      const persona = avatarPersonaForObjection(curSc);
-      avatar.classList.add('photo');
-      avatar.innerHTML = '<img class="mouth-closed" src="avatars/'+persona+'-closed.png" alt="'+persona+'">'
-        + '<img class="mouth-open" src="avatars/'+persona+'-open.png" alt="">';
-      if(opts.talking) avatar.classList.add('talking');
-    }
     const col = document.createElement('div');
     col.className = 'bubble-col';
     const metaLine = document.createElement('div');
@@ -1398,12 +1483,34 @@
       bubble.textContent = text;
     }
     col.appendChild(metaLine); col.appendChild(bubble);
-    row.appendChild(avatar); row.appendChild(col);
+    // Rep gets a small "YOU" avatar chip next to their own bubbles. The homeowner no longer gets
+    // a repeated photo on every single line -- Martin's call: scrolling through a long back-and-forth
+    // re-showing the same picture over and over just read as heavy/redundant. Her one portrait now
+    // lives in the sticky header above the transcript (see renderLog) and stays put while the chat
+    // scrolls underneath it; the "talking"/mouth-flap state moved there with it.
+    if(speaker === 'rep'){
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      avatar.textContent = 'YOU';
+      row.appendChild(avatar);
+    }
+    row.appendChild(col);
     return row;
   }
 
   function renderLog(){
     logEl.innerHTML = '';
+    if(current){
+      const sticky = document.createElement('div');
+      sticky.className = 'sticky-avatar';
+      const persona = avatarPersonaForObjection(OBJECTIONS[current]);
+      const isTalking = speakingKey === current;
+      sticky.innerHTML = '<div class="avatar photo'+(isTalking?' talking':'')+'">'
+        + '<img class="mouth-closed" src="avatars/'+persona+'-closed.png" alt="'+persona+'">'
+        + '<img class="mouth-open" src="avatars/'+persona+'-open.png" alt="">'
+        + '</div>';
+      logEl.appendChild(sticky);
+    }
     const msgs = transcripts[current];
     if(msgs.length === 0){
       // Found live (Martin): with no homeowner message yet, there was nothing on screen but a plain
@@ -1506,7 +1613,7 @@
   function copyTranscript(){
     if(!current) return;
     const text = transcriptText(current);
-    const flash = (label)=>{ copyBtn.textContent = label; setTimeout(()=>{ copyBtn.textContent = 'Copy'; }, 1500); };
+    const flash = (label)=>{ copyBtnLabel.textContent = label; setTimeout(()=>{ copyBtnLabel.textContent = 'Copy'; }, 1500); };
     if(navigator.clipboard && navigator.clipboard.writeText){
       navigator.clipboard.writeText(text).then(()=>flash('Copied!')).catch(()=>flash('Copy failed'));
     } else {
@@ -1573,6 +1680,8 @@
     footerEl.hidden = !inDrill;
     backBtn.hidden = !inDrill;
     briefEl.hidden = !inDrill;
+    headerBannerEl.hidden = !!inDrill;
+    siteHeaderEl.classList.toggle('drill-mode', !!inDrill);
   }
 
   function renderAll(){
