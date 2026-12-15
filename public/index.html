@@ -2439,15 +2439,23 @@
       // next wording of that rule finally lands.
       if(ASKS_NAME_RE.test(text) && voiceProfile && voiceProfile.name && parsed.line){
         const nameRe = new RegExp('\\b' + voiceProfile.name + '\\b', 'i');
-        if(!nameRe.test(parsed.line)){
-          // Found live (Martin): this used to tack "I'm <Name>." onto the END of whatever the model's
-          // own line already was -- which reads as a bolted-on afterthought every time the model's
-          // natural reply skipped her name (the common case this guarantee exists for at all), e.g.
-          // "...before anybody starts talking about replacing it. I'm Susan." A real person leads with
-          // their name when directly asked, so prepend it instead: her name answers the question first,
-          // then whatever else she had to say follows.
-          const trimmed = parsed.line.trim();
-          parsed.line = 'I\'m ' + voiceProfile.name + '. ' + trimmed;
+        const trimmed = parsed.line.trim();
+        const firstClauseMatch = trimmed.match(/^[^.!?]*[.!?]?/);
+        const leadsWithName = firstClauseMatch && nameRe.test(firstClauseMatch[0]);
+        if(!leadsWithName){
+          // Found live (Martin): this used to only act when the model skipped her name entirely, and
+          // even then it tacked "I'm <Name>." onto the END of the line -- reads as a bolted-on
+          // afterthought, e.g. "...before anybody starts talking about replacing it. I'm Susan." Found
+          // live AGAIN right after shipping the prepend-only fix: the model itself, unprompted, often
+          // generates its OWN self-intro at the very end regardless ("...What's your name, by the way,
+          // Marty? I'm Diane.") -- that path never even hit the old guard, since the name already
+          // appeared somewhere in the line. A real person leads with their name when directly asked, so
+          // this now runs whenever the FIRST clause doesn't already contain it (missing entirely, or
+          // just placed somewhere later/at the end) -- strip any later self-intro clause so the name
+          // isn't said twice, then prepend a clean one.
+          const selfIntroClauseRe = new RegExp('(^|[.!?]\\s+)(?:' + voiceProfile.name + '\\\'?s the name|i\\\'?m\\s+' + voiceProfile.name + '\\b|it\\\'?s\\s+' + voiceProfile.name + '\\b|my name\\\'?s\\s+' + voiceProfile.name + ')[^.!?]*[.!?]?\\s*', 'gi');
+          const withoutSelfIntro = trimmed.replace(selfIntroClauseRe, '$1').replace(/\s+/g, ' ').trim();
+          parsed.line = ('I\'m ' + voiceProfile.name + '.' + (withoutSelfIntro ? ' ' + withoutSelfIntro : '')).trim();
         }
       }
       // FINAL SAFETY NET, found live 2026-12-14: the invented-day/time and household-availability leak
@@ -2488,6 +2496,22 @@
       // the same safe, non-bouncing deterministic line as the earlier bounce check's own fallback.
       if(parsed.line && HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line)){
         parsed = Object.assign({}, parsed, { line: "I don't have a strong preference -- whatever day or time is easiest on your end is fine by me, just let me know." });
+      }
+      // Found live (same investigation as the lead-with-your-name fix): ASKS_REP_NAME_RE's own
+      // correction (near the top of this function) has the same "runs once, early" exposure as the
+      // three checks above -- confirmed live, an unambiguous "What's your name, by the way, Marty?"
+      // made it all the way to the transcript even with that earlier check in place, almost certainly
+      // reintroduced by a later corrective block the same way the other three were. Added as a fourth
+      // guard here: strip just the offending sentence (not the whole line -- unlike a bounce, the rest
+      // of the reply is usually fine on its own) using the same sentence-split approach the earlier
+      // check's own deterministic fallback already uses.
+      if(parsed.line && ASKS_REP_NAME_RE.test(parsed.line)){
+        const finalNameAskStripped = parsed.line
+          .split(/(?<=[.!?])\s+/)
+          .filter(function(sentence){ return !ASKS_REP_NAME_RE.test(sentence); })
+          .join(' ')
+          .trim();
+        parsed = Object.assign({}, parsed, { line: finalNameAskStripped || 'Nice to meet you.' });
       }
 
       const prevMood = moodScore[key] || 3;
