@@ -60,6 +60,7 @@
   .section-header{max-width:760px;margin:22px auto 10px;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
   .section-header h2{font-size:1.1rem;margin:0;font-family:"Oswald",sans-serif;font-weight:700;color:var(--fg);text-transform:none}
   .section-header .section-sub{font-size:0.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted);font-weight:600}
+  .privacy-note{font-size:0.72rem;color:var(--fg-muted);margin-top:6px;line-height:1.4;max-width:46em}
   .obj-grid{max-width:760px;margin:0 auto 28px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
   .obj-card{text-align:left;border:1px solid var(--border);background:var(--surface);border-radius:14px;padding:14px 16px;cursor:pointer;display:flex;align-items:center;gap:12px;font-family:inherit;color:var(--fg);box-shadow:0 1px 2px rgba(22,35,58,0.04)}
   .obj-card:hover{border-color:var(--accent)}
@@ -276,6 +277,7 @@
     <div class="section-header">
       <h2>Pick an objection to practice</h2>
       <div class="section-sub">Real objections. Real responses. Greater confidence.</div>
+      <div class="privacy-note">Practice conversations are recorded to help provide the most authentic experience possible, and to help us improve this tool. No account or personal info is attached to them.</div>
     </div>
     <div class="obj-grid" id="objGrid"></div>
   </div>
@@ -1113,6 +1115,8 @@
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
   let staleTurnCount = {}; // key -> consecutive rep turns with no real question AND no other earned progress (see STALE_TURN_LIMIT below)
+  let roundLogId = {}; // key -> a fresh UUID generated at restartObjection, used as the upsert key for /api/log (see ensureRoundLogged below)
+  let roundLogSentOutcome = {}; // key -> the outcome string ('win'/'loss') already sent to the server for this round, so a finished round isn't re-POSTed on every re-render
   let openerMode = false; // true: "Lead With Your Pitch" toggle is on -- new rounds wait for the rep's own cold-open line before showing the homeowner's scripted brush-off
   let awaitingOpener = {}; // key -> true while a round in openerMode is still waiting on the rep's first (ungraded, unsent-to-model) opener line
   let scheduleYesRoll = {}; // key -> true (60% of rounds): say yes outright to a specific day/time the rep proposes.
@@ -1729,6 +1733,8 @@
     inputEl.value = ''; autosize();
     transcripts[key] = []; startedAt[key] = null;
     scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false; staleTurnCount[key] = 0;
+    roundLogId[key] = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ const r = Math.random()*16|0; return (c==='x'?r:(r&0x3|0x8)).toString(16); }));
+    roundLogSentOutcome[key] = null;
     plantedFact[key] = pickPlantedFact();
     scheduleYesRoll[key] = Math.random() < 0.6;
     awaitingOpener[key] = openerMode;
@@ -1752,6 +1758,63 @@
       }
     });
     return lines.join('\n');
+  }
+
+  // Stable anonymous per-browser id, used only to group rounds played on the same device in the
+  // logged data -- never anything that identifies a person (no name, no email, no account). Stored
+  // in localStorage so it survives reloads; falls back to a per-session id if storage is unavailable
+  // (private browsing, etc.) rather than breaking anything.
+  let cachedDeviceId = null;
+  function getDeviceId(){
+    if(cachedDeviceId) return cachedDeviceId;
+    const makeId = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ const r = Math.random()*16|0; return (c==='x'?r:(r&0x3|0x8)).toString(16); }));
+    try{
+      let id = localStorage.getItem('rr_device_id');
+      if(!id){ id = makeId(); localStorage.setItem('rr_device_id', id); }
+      cachedDeviceId = id;
+    } catch(e){ cachedDeviceId = makeId(); }
+    return cachedDeviceId;
+  }
+
+  // Best-effort conversation logging (see server.js's /api/log) -- fire-and-forget, never awaited by
+  // callers and never allowed to throw into gameplay. Upserts by roundLogId[key], so calling this
+  // again for the same round (e.g. once at round-end, again after grading) just updates the same row.
+  function sendRoundLog(key, extra){
+    try{
+      const sc = OBJECTIONS[key];
+      if(!sc || !roundLogId[key]) return;
+      const lastSystem = transcripts[key] && transcripts[key].filter(m=>m.speaker==='system').slice(-1)[0];
+      const outcome = (extra && extra.outcome) || (lastSystem && lastSystem.win ? 'win' : (lastSystem && lastSystem.loss ? 'loss' : 'in_progress'));
+      const payload = Object.assign({
+        roundId: roundLogId[key],
+        deviceId: getDeviceId(),
+        objectionKey: key,
+        objectionName: sc.name,
+        voice: sc.voice,
+        outcome: outcome,
+        repTurns: repTurnCount[key] || 0,
+        transcript: transcriptText(key),
+        appVersion: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : null)
+      }, extra || {});
+      fetch('/api/log', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      }).catch(()=>{ /* logging is best-effort -- never let a network hiccup surface to the rep */ });
+    } catch(e){ /* same -- never let a logging bug affect the actual practice round */ }
+  }
+
+  // Hooked from renderAll() (see below), which runs after every state change in the app, so this
+  // fires right after whichever branch set ended[key]=true, whatever that branch is -- without
+  // needing a separate call bolted onto each of the half-dozen places a round can end.
+  function logRoundIfJustEnded(){
+    if(!current || !ended[current]) return;
+    const key = current;
+    const lastSystem = transcripts[key] && transcripts[key].filter(m=>m.speaker==='system').slice(-1)[0];
+    const outcome = lastSystem && lastSystem.win ? 'win' : (lastSystem && lastSystem.loss ? 'loss' : 'unknown');
+    if(roundLogSentOutcome[key] === outcome) return; // already sent this exact final state
+    roundLogSentOutcome[key] = outcome;
+    sendRoundLog(key, {outcome: outcome});
   }
 
   function copyTranscript(){
@@ -1829,6 +1892,7 @@
   }
 
   function renderAll(){
+    logRoundIfJustEnded();
     renderScreen();
     if(screen === 'home' || !current){
       renderHome();
@@ -3228,6 +3292,7 @@
       text = scoreLine + '\n\n' + text;
 
       transcripts[key].push({speaker:'system', text, coach:true, gradeColor: color});
+      sendRoundLog(key, {gradeColor: color, gradeText: text});
     } catch(err){
       typingRow.remove();
       if(err && err.code === 'not_granted'){ sampleState = 'not_granted'; }
