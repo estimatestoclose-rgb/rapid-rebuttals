@@ -3201,7 +3201,13 @@
     const typingRow = bubbleRow('homeowner', '', {typing:true});
     logEl.appendChild(typingRow); main_scroll();
     try{
-      const result = await sample(buildGradePrompt(key), {modelTier:'default', cache:false});
+      // Per Martin, 2026-12-16 (his fiancee's own feedback): the grade card was visibly cutting off
+      // mid-sentence. Root cause: EVERY /api/reply call, short in-character lines and this much longer
+      // 7-section grade writeup alike, shared one fixed server-side max_tokens=500 -- fine for a single
+      // roleplay line, not nearly enough for OVERALL + FILLER WORDS + REPETITION + CONFIDENCE AND
+      // DELIVERY + WHAT WORKED + WHAT TO FIX + KEY MOMENT with real quotes in several of them. Passing
+      // maxTokens here asks the server for more room specifically for this call (see server.js).
+      const result = await sample(buildGradePrompt(key), {modelTier:'default', cache:false, maxTokens: 900});
       typingRow.remove();
       let text = (result && result.text ? result.text : 'No grade returned.').trim();
       const color = parseGrade(text) || 'yellow';
@@ -3302,10 +3308,15 @@
 
   // --- AI replies: proxy to our own backend, which calls the Claude API server-side ---
   async function callSample(prompt, opts){
+    // maxTokens is optional -- omitted, the server uses its own short default, which is all an
+    // ordinary in-character roleplay line ever needs. The grade writeup (see getGrade()) passes a
+    // higher value here because it asks for a much longer, multi-section response than a single line.
+    const body = { prompt };
+    if(opts && opts.maxTokens){ body.maxTokens = opts.maxTokens; }
     const res = await fetch('/api/reply', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ prompt })
+      body: JSON.stringify(body)
     });
     if(!res.ok){
       let detail = '';
