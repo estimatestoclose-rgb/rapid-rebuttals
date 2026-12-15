@@ -866,28 +866,17 @@
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
   const PRICE_QUOTE_RE = /\$\s?\d[\d,]*(\.\d+)?\s*k?\b|\b\d[\d,]*\s*(dollars|bucks|grand)\b|\b\d+\s*(to|-)\s*\d+\s*(thousand|grand|k)\b|\b\d[\d,]*\s*thousand\b/i;
-  // Found live 2026-12-16 (Martin, creative adversarial testing pass): this regex just flags any
-  // price-shaped token anywhere in the rep's line, with no way to tell "the rep naming his own quote"
-  // apart from "the rep asking the homeowner about HER OWN budget ceiling" -- completely normal,
-  // textbook qualifying technique. "were you thinking this needs to stay under like 10 grand, or do
-  // you have more flexibility than that?" is the rep asking about HER number, not naming one of his
-  // own, but it still tripped the instant hard loss -- punishing exactly the correct behavior this
-  // scenario exists to train. Added a narrow, clause-scoped exemption: a price mention is spared only
-  // when the SAME clause containing it is phrased as a question AND asks about the homeowner's own
-  // budget/affordability/flexibility -- a real cold quote stated in its own clause ("it's probably
-  // $8,000, so does that work for your budget?") still fails, because the clause holding the price has
-  // no "?" and no budget wording of its own; only a genuine qualifying question about her ceiling is
-  // spared. Deliberately kept to a plain regex (no model call) so this guard stays instant and free,
-  // same as the rest of this file's code-level guarantees.
-  const REP_ASKS_HOMEOWNER_BUDGET_RE = /\b(your|you'?re|you have|you'?ve got|you had|were you|are you|do you|did you|is there|does)\b[^.!?]{0,60}\b(budget|afford|flexibility|flexible|spend(?:ing)?|hoping to spend|willing to spend|comfortable spending|looking to spend|thinking of spending|price range|ceiling|more room|wiggle room|stay under|keep (?:this|it) under|hoping to stay under|wanting to stay under)\b|\b(budget|afford|flexibility|flexible|spend(?:ing)?|price range|ceiling|more room|wiggle room)\b[^.!?]{0,60}\b(your|you|for you)\b/i;
-  function repLineIsBudgetQuestion(line){
-    if(!line) return false;
-    const clauses = line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
-    return clauses.every(function(clause){
-      if(!PRICE_QUOTE_RE.test(clause)) return true;
-      return /\?/.test(clause) && REP_ASKS_HOMEOWNER_BUDGET_RE.test(clause);
-    });
-  }
+  // Found live 2026-12-16 (Martin, creative adversarial testing pass), then reverted same day on
+  // Martin's correction: this regex flags any price-shaped token anywhere in the rep's line, with no
+  // way to tell "the rep naming his own quote" apart from "the rep asking the homeowner about HER OWN
+  // budget ceiling" -- e.g. "were you thinking this needs to stay under like 10 grand, or do you have
+  // more flexibility than that?" An exemption for budget-ceiling questions was added and shipped, but
+  // Martin flagged that it was fixing the wrong thing: almost all home-improvement canvassing
+  // companies forbid reps from discussing pricing or budget numbers at the door at all, full stop --
+  // asking the homeowner for a number is not legitimate technique here, it's exactly the thing reps are
+  // trained never to do. So any price-shaped mention from the rep, cold quote or budget question alike,
+  // is correctly an instant loss, and the exemption was removed. Left as a flat regex with no carve-out
+  // on purpose -- do not reintroduce a "but it's just a qualifying question" exception here.
   // The homeowner AI kept pulling a capitulating rep back into the conversation instead of letting
   // them leave, no matter how forcefully the prompt said otherwise -- so this one is enforced in code,
   // not left to the model: if the rep's line matches, we skip the AI call entirely and hard-end the round.
@@ -2199,7 +2188,7 @@
       return;
     }
 
-    if(PRICE_QUOTE_RE.test(text) && !PHONE_NUMBER_RE.test(text) && !repLineIsBudgetQuestion(text)){
+    if(PRICE_QUOTE_RE.test(text) && !PHONE_NUMBER_RE.test(text)){
       // Rep named an actual dollar figure or range as their own quote -- the single clearest hard rule
       // in the whole prompt, and the model still let it ride. Guarantee the loss in code: no price gets
       // quoted cold at the door, ever.
