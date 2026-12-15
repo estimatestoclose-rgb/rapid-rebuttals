@@ -2385,13 +2385,50 @@
             const nonAnswerCorrectivePrompt = buildReplyPrompt(key) + (repGaveConcreteProof
               ? ('\n\nCORRECTION REQUIRED: the rep just gave you a specific, concrete piece of proof or detail ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually engage with it -- it ignores it, restates an old doubt without reference to it, or raises a brand new unrelated concern instead. Rewrite the reply so it actually acknowledges that specific detail the rep just gave you, even briefly and even while you can still stay appropriately skeptical overall -- do not pretend it was never said. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.')
               : ('\n\nCORRECTION REQUIRED: the rep just asked you a direct, specific question ("' + text + '"), and your planned reply ("' + parsed.line + '") does not actually answer it -- it ignores the question, answers something else instead, or just restates an earlier point. Rewrite the reply so it actually gives a real, specific answer to that exact question, even briefly and even while you can still stay appropriately skeptical overall. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.'));
+            // Found live 2026-12-16: this single retry used to be accepted unconditionally -- the same
+            // structural gap already fixed elsewhere in this file (invented-day/time, volunteer-
+            // scheduling), just never applied here. Confirmed live: the rep asked "what time does he
+            // normally get home from work," she answered about which DAY instead of the time, and
+            // whatever ran here let that dodge straight through -- the rep had to ask the exact same
+            // question again on the very next turn to get a real answer, burning a turn for nothing.
+            // Now re-runs the same ENGAGED/IGNORED check against the retry's own output before trusting
+            // it, and escalates to one sharper second attempt if the first retry is still dodging.
+            let nonAnswerFixed = false;
+            let nonAnswerAttempt1Line = null;
             try{
               const nonAnswerRetryResult = await sample(nonAnswerCorrectivePrompt, {modelTier:'default', cache:false});
               const nonAnswerRetryParsed = parseReply(nonAnswerRetryResult && nonAnswerRetryResult.text);
               if(nonAnswerRetryParsed && nonAnswerRetryParsed.line){
-                result = nonAnswerRetryResult; parsed = nonAnswerRetryParsed;
+                nonAnswerAttempt1Line = nonAnswerRetryParsed.line;
+                const recheckPrompt = repGaveConcreteProof
+                  ? ('The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + nonAnswerRetryParsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.')
+                  : ('The rep (canvasser) just asked: "' + text + '"\n\nThe homeowner is about to reply: "' + nonAnswerRetryParsed.line + '"\n\nThe rep\'s line above is a direct, specific, substantive question. Does the homeowner\'s planned reply actually answer that SPECIFIC question -- even briefly, even while still staying skeptical overall -- or does it ignore the question entirely, answer a different question instead, or just restate an earlier point without ever addressing what was actually asked? Answer with exactly one word: ENGAGED or IGNORED.');
+                try{
+                  const recheckResult = await sample(recheckPrompt, {modelTier:'default', cache:false});
+                  const recheckText = ((recheckResult && recheckResult.text) || '').trim().toUpperCase();
+                  if(recheckText.indexOf('IGNORED') === -1){
+                    result = nonAnswerRetryResult; parsed = nonAnswerRetryParsed; nonAnswerFixed = true;
+                  }
+                } catch(recheckErr){ /* couldn't verify -- treat as unresolved and fall through to the second attempt */ }
               }
-            } catch(nonAnswerRetryErr){ /* if the retry call fails, just keep the original reply */ }
+            } catch(nonAnswerRetryErr){ /* first attempt itself failed -- fall through to the second attempt */ }
+            if(!nonAnswerFixed){
+              const sharperSource = nonAnswerAttempt1Line || parsed.line;
+              const nonAnswerCorrective2Prompt = buildReplyPrompt(key) + (repGaveConcreteProof
+                ? ('\n\nCORRECTION REQUIRED: your last attempt ("' + sharperSource + '") STILL does not actually engage with the specific proof or detail the rep just gave you ("' + text + '"). This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that actually, specifically acknowledges that detail, even briefly and even while staying appropriately skeptical overall. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.')
+                : ('\n\nCORRECTION REQUIRED: your last attempt ("' + sharperSource + '") STILL does not actually answer the rep\'s specific question ("' + text + '"). This is the second attempt -- do not reuse any part of that sentence. Write a completely different reply that actually, specifically answers that exact question, even briefly and even while staying appropriately skeptical overall. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.'));
+              try{
+                const nonAnswerRetry2Result = await sample(nonAnswerCorrective2Prompt, {modelTier:'default', cache:false});
+                const nonAnswerRetry2Parsed = parseReply(nonAnswerRetry2Result && nonAnswerRetry2Result.text);
+                if(nonAnswerRetry2Parsed && nonAnswerRetry2Parsed.line){
+                  result = nonAnswerRetry2Result; parsed = nonAnswerRetry2Parsed;
+                }
+                // Deliberately accepted without a third re-check -- two escalating corrective passes is
+                // the same ceiling used elsewhere in this file before falling back to something
+                // deterministic, and a third classifier call per turn here is real latency/cost for an
+                // already-rare case after two tries.
+              } catch(nonAnswerRetry2Err){ /* second attempt failed too -- keep whatever attempt 1 produced */ }
+            }
           }
         } catch(checkErr){ /* if the semantic check call fails for any reason, just keep the original reply */ }
       }
