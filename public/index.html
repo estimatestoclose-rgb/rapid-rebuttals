@@ -32,37 +32,38 @@
   }
   *{box-sizing:border-box}
   [hidden]{display:none !important}
-  body{background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
-  html{height:100%}
+  body{background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+  html{height:auto}
   h1,h2,.display{font-family:"Oswald","Space Grotesk",sans-serif;font-weight:700;letter-spacing:.02em}
   .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
   .gutter{padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px))}
 
   header{flex:0 0 auto;border-bottom:1px solid var(--border);background:var(--surface)}
-  .header-inner{padding-block:14px 10px;max-width:760px;margin:0 auto;position:relative}
-  .live-score{position:absolute;top:14px;right:0;font-family:"Oswald",sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:.03em;color:var(--hero-1);background:#ffffff;border:1px solid rgba(0,0,0,0.05);border-radius:999px;padding:4px 12px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.08)}
+  .header-inner{padding-block:10px 6px;max-width:760px;margin:0 auto;position:relative}
+  .live-score{position:absolute;top:22px;right:0;font-family:"Oswald",sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:.03em;color:var(--hero-1);background:#ffffff;border:1px solid rgba(0,0,0,0.05);border-radius:999px;padding:4px 12px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.08)}
   .point-toast-layer{position:fixed;top:70px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:1000}
   .point-toast{font-family:"Oswald",sans-serif;font-weight:700;letter-spacing:.03em;font-size:0.9rem;color:var(--accent-fg);background:var(--accent);border-radius:999px;padding:6px 16px;box-shadow:0 4px 14px rgba(0,0,0,0.35);text-transform:uppercase;animation:point-toast-pop 2.8s ease-out forwards;white-space:nowrap}
   .point-toast.big{font-size:1.1rem;padding:8px 20px}
   @keyframes point-toast-pop{0%{opacity:0;transform:translateY(6px) scale(0.85)}12%{opacity:1;transform:translateY(0) scale(1.08)}22%{transform:scale(1)}78%{opacity:1;transform:translateY(0) scale(1)}100%{opacity:0;transform:translateY(-14px) scale(0.96)}}
   h1{font-size:1.25rem;margin:0 0 2px;text-transform:uppercase}
   .subtitle{font-size:0.8rem;color:var(--fg-muted);margin:0 0 4px}
-  .back-link{background:var(--surface);border:1.5px solid var(--accent);color:var(--accent);font-size:0.78rem;cursor:pointer;padding:8px 16px 8px 12px;text-align:left;font-weight:700;border-radius:999px;display:inline-flex;align-items:center;gap:6px;margin:4px 0 2px;font-family:"Barlow",sans-serif;letter-spacing:.01em}
+  .drill-title-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .back-link{background:var(--surface);border:1.5px solid var(--accent);color:var(--accent);font-size:0.78rem;cursor:pointer;padding:8px 16px 8px 12px;text-align:left;font-weight:700;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font-family:"Barlow",sans-serif;letter-spacing:.01em}
   .back-link svg{width:15px;height:15px;flex:0 0 auto}
 
-  .brief{max-width:760px;margin:12px auto 0}
+  .brief{max-width:760px;margin:4px auto 0}
   .brief-callout{display:flex;gap:10px;align-items:flex-start;background:#eaf2ff;border:1px solid #cfe0fb;border-radius:12px;padding:12px 14px}
   .brief-callout .bulb-circle{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:#dbe8ff;color:var(--accent);display:flex;align-items:center;justify-content:center}
   .brief-callout .bulb-circle svg{width:17px;height:17px}
-  .brief-callout .brief-text{font-size:0.82rem;color:var(--fg-muted);line-height:1.5}
+  .brief-callout .brief-text{font-size:0.74rem;color:var(--fg-muted);line-height:1.5}
   .brief-callout .brief-text b{color:var(--fg);font-weight:700}
-  .objection-tag{display:block;font-size:0.76rem;font-weight:700;color:var(--fg);margin-bottom:3px}
+  .objection-tag{display:block;font-size:1.1rem;font-weight:700;color:var(--fg);margin-bottom:4px}
   .voice-tag{margin-left:6px}
   /* On small screens the coaching brief was eating too much vertical space above the chat log --
      tighten it up so the transcript (the thing you actually want visible) gets the room instead. */
   @media (max-width:520px){ .brief{margin:8px auto 0} .brief-callout{padding:10px 12px} }
 
-  main{flex:1 1 auto;overflow-y:auto;min-height:0}
+  main{flex:0 1 auto}
 
   .section-header{max-width:760px;margin:22px auto 10px;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
   .section-header h2{font-size:1.1rem;margin:0;font-family:"Oswald",sans-serif;font-weight:700;color:var(--fg);text-transform:none}
@@ -118,7 +119,7 @@
   .stat-block .stat-label{font-size:0.68rem;color:var(--fg-muted);font-weight:600}
   .stat-block .stat-value{font-size:1.3rem;font-weight:700;color:var(--fg);font-family:"Oswald",sans-serif}
 
-  .log{max-width:760px;margin:0 auto;padding:18px 0 8px;display:flex;flex-direction:row;align-items:flex-start;gap:16px}
+  .log{max-width:760px;margin:0 auto;padding:6px 0 8px;display:flex;flex-direction:row;align-items:flex-start;gap:16px}
   .log-messages{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:14px}
   .row{display:flex;gap:10px;max-width:86%}
   .row.rep{align-self:flex-end;flex-direction:row-reverse}
@@ -127,12 +128,12 @@
   .avatar{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;font-family:"Oswald",sans-serif;letter-spacing:.02em}
   .row.rep .avatar{background:var(--rep-bubble);color:var(--rep-fg)}
   .sticky-avatar{position:sticky;top:12px;z-index:2;flex:0 0 auto}
-  .sticky-avatar .avatar.photo{width:132px;height:132px;border-radius:16px;box-shadow:0 12px 24px -12px rgba(22,35,58,0.4)}
+  .sticky-avatar .avatar.photo{width:240px;height:240px;border-radius:16px;box-shadow:0 12px 24px -12px rgba(22,35,58,0.4)}
   @media (max-width:640px){
     .log{flex-direction:column;align-items:center;gap:8px}
     .log-messages{width:100%}
     .sticky-avatar{position:sticky;top:0;background:var(--bg);padding:8px 0;align-self:center}
-    .sticky-avatar .avatar.photo{width:84px;height:84px}
+    .sticky-avatar .avatar.photo{width:150px;height:150px}
   }
   .mouth-shape{transform-box:fill-box;transform-origin:50% 50%}
   .avatar.talking .mouth-shape{animation:mouth-talk .32s ease-in-out infinite}
@@ -183,7 +184,7 @@
 
   .banner{max-width:760px;margin:10px auto 0;padding:10px 14px;border-radius:10px;font-size:0.82rem;border:1px solid var(--danger);color:var(--danger);background:transparent}
 
-  footer{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding-bottom:max(10px, env(safe-area-inset-bottom,0px))}
+  footer{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding-bottom:max(10px, env(safe-area-inset-bottom,0px));position:sticky;bottom:0;z-index:5}
   .composer-inner{max-width:760px;margin:0 auto;padding-top:10px;display:flex;flex-direction:column;gap:8px}
   .actions-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
   .coach-btn,.reset-link{white-space:nowrap}
@@ -201,7 +202,8 @@
   .send-btn{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:0 18px;height:42px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
   .send-btn svg{width:15px;height:15px;flex:0 0 auto}
   .send-btn:disabled{opacity:.4;cursor:not-allowed}
-  .mic-btn{flex:0 0 auto;width:30px;height:30px;border-radius:50%;border:none;background:none;color:var(--fg-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+  .mic-btn{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:none;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(22,35,58,0.25)}
+  .mic-btn svg{width:16px;height:16px}
   .mic-btn.listening{background:var(--danger);color:#fff;animation:pulse 1.2s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
   .left-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -222,14 +224,14 @@
   .hero-deco{position:absolute;inset:0;width:100%;height:100%;opacity:0.5;pointer-events:none}
   header.drill-mode .hero-deco{display:none}
   .header-inner{position:relative;z-index:1}
-  .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:40px 0 14px}
+  .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 0 8px}
   .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
   .hero-title .accent{color:var(--hero-accent)}
-  .hero-tagline{margin-top:6px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
-  .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em;margin-top:30px}
+  .hero-tagline{margin-top:14px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em;margin-top:40px}
   .hero-blurb b{color:#fff;display:block}
   @media (max-width:520px){ .hero-blurb{display:none} }
-  .plain-title{font-size:1.1rem;margin:14px 0 2px;color:var(--fg);text-transform:none;display:none}
+  .plain-title{font-size:1.1rem;margin:0;color:var(--fg);text-transform:none;display:none}
   header.drill-mode .plain-title{display:block}
 </style>
 </head>
@@ -254,13 +256,15 @@
       </div>
       <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
     </div>
-    <h2 class="plain-title">The Canvassing Objection Drill</h2>
+    <div class="drill-title-row">
+      <button class="back-link" id="backBtn" type="button" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Home
+      </button>
+      <h2 class="plain-title">The Canvassing Objection Drill</h2>
+    </div>
     <div class="product-badge" id="productBadge"></div>
     <div class="live-score" id="liveScore">&#9733; 0</div>
-    <button class="back-link" id="backBtn" type="button" hidden>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
-      All objections
-    </button>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
       <span>Hard mode &mdash; tougher pushback, +50 bonus for a win.</span>
@@ -1560,8 +1564,10 @@
     main_scroll();
   }
   function main_scroll(){
-    const main = document.querySelector('main');
-    main.scrollTop = main.scrollHeight;
+    // The page now scrolls natively (main no longer has its own overflow),
+    // so bring the bottom of the whole document into view instead of a
+    // non-existent internal scrollbar on <main>.
+    window.scrollTo(0, document.documentElement.scrollHeight);
   }
 
   // Pushes the homeowner's scripted opening brush-off. Split out of ensureStarted() so "Lead With
