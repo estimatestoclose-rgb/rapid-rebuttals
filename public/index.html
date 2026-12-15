@@ -487,8 +487,31 @@
   // two live transcripts the same day showed the rep pivoting mid-conversation between roof and
   // window questions with no trouble at all. She should just be grounded on the whole house at once,
   // not pre-committed to one category. ALL_FACTS merges every product's planted-detail pool into a
-  // single pool pickPlantedFact() draws from regardless of what the rep ends up asking about.
+  // single pool, used only when no category has actually come up yet in the conversation (see
+  // CATEGORY_KEYWORD_RE and resolvePlantedFact() below) -- this is about the REP being free to pivot
+  // across categories, never about the homeowner spontaneously volunteering a detail from a trade
+  // nobody has mentioned.
   const ALL_FACTS = Object.keys(PRODUCTS).reduce((acc, pid) => acc.concat(PRODUCTS[pid].facts), []);
+
+  // Found live, 2026-12-15: rep asked specifically and only about windows ("which windows give you
+  // the most problems?"); the planted detail that round happened to be a downspout fact, so the
+  // homeowner brought up gutters unprompted in a windows-only conversation -- unrealistic, since
+  // most window companies don't even touch gutters (per Martin). Root cause: the specific planted
+  // detail used to get chosen blind at round-start, before the rep had said anything, so it had no
+  // way to know which bucket the conversation would actually land in. Fix: the detail is now chosen
+  // lazily, right when it's about to be delivered (see resolvePlantedFact()), and at that point it's
+  // restricted to whichever of these three real-world buckets has actually come up so far on either
+  // side of the conversation -- if nothing has come up yet, it stays unbiased across all three like
+  // before. This never limits what the REP can ask about or pivot to; it only stops the homeowner
+  // from self-introducing an off-category detail nobody has raised.
+  const CATEGORY_KEYWORD_RE = {
+    windows: /\bwindows?\b|\bdoors?\b|\btrim\b/i,
+    gutters: /\bgutters?\b|\bdownspouts?\b|\bgutter\s*guards?\b/i,
+    roofing: /\broofs?\b|\broofing\b|\bsiding\b/i
+  };
+  function detectCategoriesInPlay(convoText){
+    return Object.keys(CATEGORY_KEYWORD_RE).filter(pid => CATEGORY_KEYWORD_RE[pid].test(convoText || ''));
+  }
 
   const HAIR = {
     male: {
@@ -1180,7 +1203,8 @@
   let bestStreak = 0;
   let hardMode = {}; // key -> true while replaying that objection in hard mode
   let allClearedCelebrated = false; // true once the "cleared every objection" banner has fired this session
-  let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
+  let plantedFact = {}; // key -> the specific fact text once resolved (see resolvePlantedFact), or null if none/not yet resolved
+  let plantedFactWillHappen = {}; // key -> true if this round rolled to get a planted detail at all, decided at round-start; the actual fact text is picked later, once a category is known (or not)
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
   let localCredAwarded = {}; // key -> true once LOCAL_CREDIBILITY_RE has already scored this round (capped at one credit/round, per Martin)
@@ -1212,7 +1236,7 @@
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
   let autoAdvanceInterval = null;
   let autoAdvanceRemaining = 0;
-  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; graceGranted[k] = false; awaitingOpener[k] = false; });
+  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; plantedFactWillHappen[k] = false; graceGranted[k] = false; awaitingOpener[k] = false; });
 
   const homeScreenEl = document.getElementById('homeScreen');
   const statsRowEl = document.getElementById('statsRow');
@@ -1782,11 +1806,19 @@
   // Clears any prior attempt at this objection and starts it fresh -- used any time you enter
   // an objection from the home screen (including re-clicking one you already played), not just
   // the explicit Reset button, so leaving and coming back never silently resumes an old chat.
-  function pickPlantedFact(){
-    if(Math.random() >= 0.65) return null; // random, not guaranteed every round -- keeps it unpredictable like a real homeowner
-    const pool = ALL_FACTS; // no more per-product gate -- draws from windows, gutters, and roofing details alike
+  function rollPlantedFactWillHappen(){
+    return Math.random() < 0.35; // random, not guaranteed every round -- keeps it unpredictable like a real homeowner
+  }
+  // Picks the actual detail only once it's about to be delivered (see buildReplyPrompt), so it can
+  // be restricted to whichever bucket the conversation has actually landed in by then -- never
+  // called before that point, and never re-called once a round already has a resolved fact.
+  function resolvePlantedFact(convoText){
+    const inPlay = detectCategoriesInPlay(convoText);
+    const pool = inPlay.length
+      ? inPlay.reduce((acc, pid) => acc.concat(PRODUCTS[pid].facts), [])
+      : ALL_FACTS; // nothing tipped yet -- stay unbiased across all three, same as before
     let available = pool.filter(f => !usedFacts.includes(f));
-    if(available.length === 0){ usedFacts = []; available = pool; } // cycled through them all -- start over
+    if(available.length === 0){ available = pool; } // this bucket's cycled through -- repeat within it rather than resetting the other buckets' history too
     const chosen = available[Math.floor(Math.random() * available.length)];
     usedFacts.push(chosen);
     return chosen;
@@ -1806,7 +1838,8 @@
     scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false; staleTurnCount[key] = 0; localCredAwarded[key] = false; urgencyAwarded[key] = false;
     roundLogId[key] = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ const r = Math.random()*16|0; return (c==='x'?r:(r&0x3|0x8)).toString(16); }));
     roundLogSentOutcome[key] = null;
-    plantedFact[key] = pickPlantedFact();
+    plantedFact[key] = null;
+    plantedFactWillHappen[key] = rollPlantedFactWillHappen();
     scheduleYesRoll[key] = Math.random() < 0.6;
     awaitingOpener[key] = openerMode;
     if(!awaitingOpener[key]){ ensureStarted(key); }
@@ -2057,12 +2090,18 @@
       // products' background facts are always in play together; only the one specific planted
       // detail below (if any) is still randomized per round.
       const allScopingFacts = Object.keys(PRODUCTS).map(pid => PRODUCTS[pid].scopingFact).join(' ');
-      rules.push('Background facts about your own house, true and consistent for this entire conversation: ' + allScopingFacts + ' If the rep asks a quantity or sizing question about your windows, your gutters, or your roof (how many, how big, how old, how much), answer consistently with whichever fact above actually applies, in your own words -- do not invent a different number. You are not pre-committed to getting any one specific project done -- windows, gutters, and the roof are all just normal, real things about your house, so engage naturally with whichever one the rep actually asks about, and do not steer the conversation toward a different one yourself.');
+      rules.push('Background facts about your own house, true and consistent for this entire conversation: ' + allScopingFacts + ' If the rep asks a quantity or sizing question about your windows, your gutters, or your roof (how many, how big, how old, how much), answer consistently with whichever fact above actually applies, in your own words -- do not invent a different number. You are not pre-committed to getting any one specific project done -- windows, gutters, and the roof are all just normal, real things about your house, so engage naturally with whichever one the rep actually asks about, and do not steer the conversation toward a different one yourself. This matters even more across these three real-world trade buckets specifically, since most companies only do one of them: (1) windows, doors, trim; (2) gutters, gutter guards, downspouts; (3) roofing, siding. Once the conversation has actually landed on one of these buckets -- the rep asked about it, or you\'ve already mentioned something in it -- do not be the one to spontaneously bring up a problem from a DIFFERENT bucket nobody has raised yet (found live: asked only about windows, the reply volunteered an unprompted downspout problem -- unrealistic, since a window company usually doesn\'t even touch gutters). Reactively answering a direct question about a different bucket if the rep actually asks one is completely fine; self-introducing one on your own is what this rule bans.');
       rules.push('HARD RULE -- found live three times now, and the pattern kept getting worse, not better, because earlier fixes to this exact problem kept quoting the offending phrase as an example, which only taught you to reach for it even more. Round one: asked for a ballpark price, the reply correctly refused to guess a number, then immediately repeated the rep\'s literal question back as its own sentence before reciting the exact quantity fact -- two disconnected, scripted-sounding halves stapled together. Round two: on a conversation where the rep never even mentioned price at all (just an ordinary quantity question), the reply tacked on an unprompted refusal to name a price anyway -- a complete non-sequitur. Round three: asked about a competitor\'s quote (nothing to do with pricing her own job at all), the reply declined to share it while gratuitously mentioning exactly where the rep was physically standing -- the same verbal reflex showing up in a THIRD unrelated context. Three concrete fixes: (1) Never repeat or echo the rep\'s question back as your own line before answering it -- just answer directly, in your own words, as part of ONE natural, flowing reply. (2) Only decline to name your own price/number because the rep is physically present when the rep\'s CURRENT line actually just asked you for a price, cost, or dollar figure -- never attach a refusal like that to an unrelated quantity, scheduling, competitor-quote, or qualifying question. (3) Most important -- stop reaching for any single stock phrase about where the rep is standing or what you will or will not discuss "right now"/"standing here" as a recurring verbal crutch across different replies. A real person does not have one rehearsed aside they recite every time they decline something; when you need to decline or deflect, use plain, ordinary, DIFFERENT wording each time, and most of the time do not reference the rep\'s physical presence at all -- just say what you will or will not do, the way an actual person talks. When you ARE pushing back on something real in the same reply as a factual answer, the two have to read as one continuous thought in a matching tone, not a flat fact recited right after an unrelated refusal.');
-      if(plantedFact[key] && repTurnsSoFar >= 2){
+      if(plantedFactWillHappen[key] && repTurnsSoFar >= 2){
         // Only told to the model starting on the rep's 2nd reply -- it cannot introduce a detail
         // on the first reply that it was never given in the first place, which is a hard guarantee
-        // the wording of this rule alone could not provide.
+        // the wording of this rule alone could not provide. The actual fact text is resolved right
+        // here, the first time it's needed, so it can be restricted to whichever bucket the
+        // conversation has actually landed in by now (see resolvePlantedFact) -- never chosen blind
+        // back at round-start, before the rep had said anything.
+        if(!plantedFact[key]){
+          plantedFact[key] = resolvePlantedFact(convo);
+        }
         rules.push('You are also genuinely dealing with this specific, real detail about your own house that you have not mentioned yet: ' + plantedFact[key] + '. Work it into THIS reply naturally, in your own words, as a genuine aside or admission -- not a scripted-sounding announcement. This is your reply #' + repTurnsSoFar + ' this round, which is exactly the right point to bring it up. Check the conversation so far first -- if you can already see you mentioned it in an earlier reply this round, do not repeat it again, just stay consistent with it. Never invent a second, different concern beyond this one and the background facts above.');
       }
       rules.push('Either you or the rep may introduce a new, specific, relevant detail about the house or project beyond what is given above (a number, a measurement, a condition, a detail about the home) -- that is realistic improvisation, not a violation, and you should accept it and build on it in your own words. The only limit is internal consistency: a new detail must not directly contradict the background facts above, the specific detail you were given above (if any), or anything already said earlier in this same conversation by either of you. If the rep states something that does contradict an established fact, gently correct them in character rather than silently going along with it -- including a plain number mismatch: if the rep says a different window/gutter/roof count or measurement than the background facts above give you, correct the number in your reply ("it\'s actually more like nine" / "closer to 180 feet, not 150") rather than adopting their wrong number or just not mentioning it. Re-read the rep\'s line specifically for any number or measurement before replying, and check it against the background facts above every single time -- a contradiction you silently let slide is exactly the failure this rule exists to prevent. Staying consistent with whatever has actually been established, no matter who introduced it, matters more than where it originally came from.');
