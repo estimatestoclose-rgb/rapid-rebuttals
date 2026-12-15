@@ -2823,6 +2823,25 @@
         }
       }
 
+      // Found live 2026-12-16: the rep directly asked for her phone number, and the reply agreed to
+      // give it ("I'll give you my phone number") but never actually included one. PHONE_NUMBER_RE (and
+      // the GOT THE PHONE NUMBER point it awards, and the rep's real progress toward a lead) only ever
+      // matches real digits in her own line -- a verbal promise with no number reads as compliant to a
+      // person but is a functional non-delivery: nothing parseable ever reaches the transcript. Rather
+      // than regenerating the whole reply (which risks losing phrasing that was otherwise good), just
+      // deterministically back-fill a realistic placeholder onto a line that promises a number but
+      // doesn't contain one -- the same kind of fake-but-normal-looking placeholder rule 1799 already
+      // calls for the model to use on its own.
+      const PHONE_PROMISE_NO_NUMBER_RE = /\b(i'?ll|i will|i can|sure,?\s*i'?ll)\s+(give|share|send|pass along)\s+(you\s+)?my\s+(phone\s+)?number\b|\bhere'?s my (phone\s+)?number\b|\bmy number is\b(?!\s*\d)/i;
+      if(parsed.line && PHONE_PROMISE_NO_NUMBER_RE.test(parsed.line) && !PHONE_NUMBER_RE.test(parsed.line)){
+        const fillerNumbers = ['555-0142','555-0168','555-0119','555-0187'];
+        const pickedNumber = fillerNumbers[Math.floor(Math.random()*fillerNumbers.length)];
+        const trimmedLine = parsed.line.trim();
+        const endsWithPunctuation = /[.!?]\s*$/.test(trimmedLine);
+        const base = endsWithPunctuation ? trimmedLine.replace(/[.!?]\s*$/, '') : trimmedLine;
+        parsed = Object.assign({}, parsed, { line: base + ", it's " + pickedNumber + '.' });
+      }
+
       const prevMood = moodScore[key] || 3;
       let newMood = enforceMoodStep(prevMood, parsed.mood);
       if(parsed.mood === null){
