@@ -194,6 +194,78 @@ function handleHealth(req, res) {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Read-only access to the logged conversations, for analysis (not for end users -- there's no link
+// to this from the app itself). Gated on a long random token in the ADMIN_TOKEN env var, sent as the
+// x-admin-token header, so this can stay live indefinitely without being an open data leak: anyone
+// without that token just gets 404s, same as if the route didn't exist at all.
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+
+function isAuthorizedAdmin(req) {
+  if (!ADMIN_TOKEN) return false;
+  const given = req.headers['x-admin-token'];
+  return typeof given === 'string' && given === ADMIN_TOKEN;
+}
+
+async function handleLogQuery(req, res) {
+  // A wrong/missing token gets exactly the same 404 as a nonexistent route -- no hint that this
+  // endpoint exists at all to anyone who doesn't already have the token.
+  if (!isAuthorizedAdmin(req)) { res.writeHead(404); return res.end('Not found'); }
+  if (!pool) return sendJson(res, 200, { ok: true, rows: [], note: 'logging not configured (no DATABASE_URL)' });
+
+  const url = new URL(req.url, 'http://localhost');
+  const mode = url.searchParams.get('mode') || 'rows';
+
+  try {
+    if (mode === 'summary') {
+      const totals = await pool.query(`
+        SELECT outcome, count(*)::int AS n
+        FROM conversation_logs GROUP BY outcome ORDER BY n DESC
+      `);
+      const grades = await pool.query(`
+        SELECT grade_color, count(*)::int AS n
+        FROM conversation_logs WHERE grade_color IS NOT NULL GROUP BY grade_color ORDER BY n DESC
+      `);
+      const byObjection = await pool.query(`
+        SELECT objection_key, objection_name,
+               count(*)::int AS total,
+               count(*) FILTER (WHERE outcome = 'win')::int AS wins,
+               count(*) FILTER (WHERE outcome = 'loss')::int AS losses,
+               round(avg(rep_turns), 1) AS avg_rep_turns
+        FROM conversation_logs GROUP BY objection_key, objection_name ORDER BY total DESC
+      `);
+      const devices = await pool.query(`SELECT count(DISTINCT device_id)::int AS n FROM conversation_logs`);
+      return sendJson(res, 200, {
+        ok: true,
+        totalsByOutcome: totals.rows,
+        totalsByGrade: grades.rows,
+        byObjection: byObjection.rows,
+        distinctDevices: devices.rows[0] ? devices.rows[0].n : 0
+      });
+    }
+
+    // Default: raw rows, most recent first, with simple optional filters -- capped hard at 500 per
+    // call so this can never be used to pull the whole table in one shot by accident.
+    const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 50));
+    const outcome = url.searchParams.get('outcome');
+    const objectionKey = url.searchParams.get('objectionKey');
+    const gradeColor = url.searchParams.get('gradeColor');
+    const conditions = [];
+    const params = [];
+    if (outcome) { params.push(outcome); conditions.push('outcome = $' + params.length); }
+    if (objectionKey) { params.push(objectionKey); conditions.push('objection_key = $' + params.length); }
+    if (gradeColor) { params.push(gradeColor); conditions.push('grade_color = $' + params.length); }
+    params.push(limit);
+    const where = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
+    const result = await pool.query(
+      `SELECT * FROM conversation_logs ${where} ORDER BY created_at DESC LIMIT $${params.length}`,
+      params
+    );
+    sendJson(res, 200, { ok: true, count: result.rows.length, rows: result.rows });
+  } catch (err) {
+    sendJson(res, 500, { error: String(err && err.message || err) });
+  }
+}
+
 // Upsert-by-round_id: the client generates one random UUID per practice round (see restartObjection
 // in public/index.html) and re-sends this same shape every time something about that round changes
 // worth persisting -- the round ending, or a grade coming back -- so this is always "insert if new,
@@ -293,6 +365,9 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && req.url === '/api/log') {
     return handleLog(req, res);
+  }
+  if (req.method === 'GET' && req.url.startsWith('/api/log-query')) {
+    return handleLogQuery(req, res);
   }
   if (req.method === 'GET') {
     return serveStatic(req, res);
