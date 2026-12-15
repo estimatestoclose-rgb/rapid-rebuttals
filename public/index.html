@@ -1009,7 +1009,14 @@
   let bestStreak = 0;
   let hardMode = {}; // key -> true while replaying that objection in hard mode
   let allClearedCelebrated = false; // true once the "cleared every objection" banner has fired this session
-  let selectedProduct = null; // null | 'windows' | 'gutters' | 'roofing' -- optional, picked once for the whole session
+  // Found live 2026-12-15: selectedProduct defaulted to null, and pickPlantedFact() bails out
+  // immediately whenever it's null -- so unless the rep manually clicked a product pill first
+  // (nothing in the UI prompts that), the entire 6-facts-per-product variety pool below was dead
+  // code and the model was inventing house-problem details from scratch, which is exactly why it
+  // kept converging on the same generic lines ("leak near the chimney") across repeat sessions.
+  // Default to a random product so the grounding/variety system is always live; the rep can still
+  // click a different pill (or the same one, to clear it back to null) at any time.
+  let selectedProduct = ['windows','gutters','roofing'][Math.floor(Math.random()*3)]; // null | 'windows' | 'gutters' | 'roofing' -- picked once for the whole session, randomized by default
   let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
@@ -2066,14 +2073,25 @@
       // about, not just declared ("would Thursday work?"), still correctly counts as scheduling having
       // been raised. REP_SCHEDULING_PROMPT_RE and TWO_TIME_CHOICE_RE below still catch a genuine
       // scheduling question/offer with no day/time named.
+      // Found live 2026-12-15: TWO_TIME_CHOICE_RE and REP_SCHEDULING_PROMPT_RE (both named, and
+      // written, for the REP'S phrasing -- "Tuesday or Thursday", "what works for you", "come by") were
+      // being tested against EVERY line regardless of speaker, including the homeowner's own. Live
+      // reproduction: her very first reply to "Can't Afford It Right Now" ("I'm just not sure what a
+      // VISIT gets me if I can't afford the work anyway") used the word "visit" only to question/decline
+      // the idea -- she proposed nothing -- but that alone satisfied REP_SCHEDULING_PROMPT_RE and
+      // permanently marked schedulingAlreadyRaised true for the rest of the round, silently disabling
+      // the volunteer-scheduling backstop below and letting her later invent "whatever day or time is
+      // easiest on your end" completely unchecked, with the rep never having raised it at all. The two
+      // rep-phrasing regexes now only count when the REP actually said them. The homeowner's own prior
+      // lines still count, but only via mentionsOwnDaytime -- i.e. only if SHE has already named an
+      // actual day/time before (meaning real specifics are already on the table), not merely for using
+      // an incidental word like "visit" while questioning or declining it.
       const schedulingAlreadyRaised = transcripts[key].some(function(m){
         if(m.speaker === 'system') return false;
-        // Rep lines use the stricter repGenuinelyNamedDaytime (see its definition) so a filler "today"
-        // ("no pressure to compare today") doesn't falsely mark scheduling as already raised -- found
-        // live, this silently defeated the volunteer-scheduling backstop for the rest of the round.
-        // Homeowner lines keep the original mentionsOwnDaytime, unchanged.
-        const daytimeHit = m.speaker === 'rep' ? repGenuinelyNamedDaytime(m.text) : mentionsOwnDaytime(m.text);
-        return daytimeHit || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text);
+        if(m.speaker === 'rep'){
+          return repGenuinelyNamedDaytime(m.text) || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text);
+        }
+        return mentionsOwnDaytime(m.text);
       });
       // Found live: this check used to only fire on an actual day/time word (mentionsOwnDaytime), but
       // she volunteered the whole IDEA of a visit with no day/time attached -- "if you can come out and
