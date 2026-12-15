@@ -862,7 +862,15 @@
   // a specific clock time out of nowhere is still her doing the rep's scheduling for him. Scoped
   // narrowly to actual clock times (a number with am/pm or o'clock, noon/midnight) rather than any
   // day/time mention, so swapping which DAY she wants is still completely unaffected.
-  const CLOCK_TIME_RE = /\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o'?clock\b|\bnoon\b|\bmidnight\b|\b(at|for|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))/i;
+  // Found live 2026-12-16 (Martin, flagged "she introduced the time"): the rep only ever offered
+  // "today, afternoon or evenings" -- no clock time anywhere -- and she still invented "five-thirty"
+  // out of nowhere, which won the round. This spelled-out compound ("five-thirty," "five thirty,"
+  // "half past five," "quarter to six") never matched this regex at all: the existing alternatives only
+  // covered digit times (5:30), whole-hour words with "o'clock," and bare hour words after
+  // at/for/around -- never a spelled-out hour-plus-minutes compound. Added two new alternatives to
+  // close that gap: an hour word directly followed by a minutes word (with an optional hyphen/space,
+  // covering "five-thirty" and "five thirty" alike), and "half/quarter past/to/till <hour>."
+  const CLOCK_TIME_RE = /\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o'?clock\b|\bnoon\b|\bmidnight\b|\b(at|for|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(half|quarter)\s+(past|to|till|after)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+(oh[\s-])?(five|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|forty[\s-]five|fifty|fifty[\s-]five)\b/i;
 
   // Returns an array of {amount, label} point events for one rep line, given which turn number
   // this is in the round (1 = the rep's very first reply to the objection).
@@ -2840,6 +2848,23 @@
         const endsWithPunctuation = /[.!?]\s*$/.test(trimmedLine);
         const base = endsWithPunctuation ? trimmedLine.replace(/[.!?]\s*$/, '') : trimmedLine;
         parsed = Object.assign({}, parsed, { line: base + ", it's " + pickedNumber + '.' });
+      }
+
+      // Found live a FOURTH time, 2026-12-16: despite three successive rewrites of the HARD RULE above
+      // (each one explicitly telling the model to stop reaching for a stock phrase about where the rep
+      // is standing), it still produced "I'd rather not get into names or pricing standing out here" --
+      // a new wording of the exact same verbal tic ("standing out here" instead of "on my porch"), and
+      // again attached to a line that had nothing to do with a price question (the rep had only said
+      // "I didn't say I had anybody out here," a plain clarification). Prompt-only correction has now
+      // failed four separate times on this one tic -- treating it the same way as the phone-number
+      // guard above: a deterministic, code-level backstop that strips the clause outright rather than
+      // trusting another rewording of the instruction to finally stick.
+      const STANDING_HERE_TIC_RE = /\b(while\s+(you'?re|you\s+are)\s+)?standing\s+(on\s+my\s+porch|(out\s+|right\s+)?here|at\s+my\s+door(?:step)?|in\s+(my\s+doorway|front\s+of\s+me))\b/i;
+      if(parsed.line && STANDING_HERE_TIC_RE.test(parsed.line)){
+        const tideClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b|though\b)/i);
+        const tideKept = tideClauses.filter(function(clause){ return clause.trim() && !STANDING_HERE_TIC_RE.test(clause); });
+        const tideStripped = tideKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+        parsed = Object.assign({}, parsed, { line: tideStripped || "I'd rather not get into that right now." });
       }
 
       const prevMood = moodScore[key] || 3;
