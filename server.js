@@ -196,6 +196,10 @@ async function handleLogDebug(req, res) {
   const roundId = url.searchParams.get('roundId');
   if (!roundId || !UUID_RE.test(roundId)) return sendJson(res, 400, { error: 'pass ?roundId=<uuid>' });
   try {
+    if (url.searchParams.get('delete') === 'true') {
+      await pool.query('DELETE FROM conversation_logs WHERE round_id = $1', [roundId]);
+      return sendJson(res, 200, { ok: true, deleted: true });
+    }
     const result = await pool.query('SELECT * FROM conversation_logs WHERE round_id = $1', [roundId]);
     sendJson(res, 200, { ok: true, found: result.rows.length > 0, row: result.rows[0] || null });
   } catch (err) {
