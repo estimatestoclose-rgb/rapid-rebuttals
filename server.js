@@ -13,10 +13,50 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { Pool } = require('pg');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
+
+// Optional conversation logging -- added 2026-12-16 at Martin's request ("is there a way to
+// automatically record all conversations all users have with this to help optimize?"). Entirely
+// best-effort: if DATABASE_URL isn't set (local dev, or before the Postgres instance is wired up),
+// `pool` stays null and every log call below just no-ops instead of erroring, so gameplay never
+// depends on logging being configured.
+const DATABASE_URL = process.env.DATABASE_URL;
+const pool = DATABASE_URL ? new Pool({
+  connectionString: DATABASE_URL,
+  // Render's managed Postgres uses a cert that isn't in Node's default trust chain. Set PGSSL=false
+  // to disable this for a local/non-Render Postgres instance.
+  ssl: process.env.PGSSL === 'false' ? false : { rejectUnauthorized: false }
+}) : null;
+
+if (pool) {
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS conversation_logs (
+      round_id uuid PRIMARY KEY,
+      device_id text,
+      objection_key text,
+      objection_name text,
+      voice text,
+      outcome text,
+      rep_turns integer,
+      transcript text,
+      grade_color text,
+      grade_text text,
+      app_version text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `).then(() => {
+    console.log('[log] conversation_logs table ready');
+  }).catch((err) => {
+    console.error('[log] failed to ensure conversation_logs table exists:', err && err.stack ? err.stack : err);
+  });
+} else {
+  console.warn('[log] DATABASE_URL not set -- conversation logging is disabled (gameplay is unaffected).');
+}
 // Double-check this model id against https://docs.claude.com/en/docs/about-claude/models
 // before relying on it long-term -- Anthropic updates model names/snapshots over time.
 // Haiku is intentionally the default here: this app sends short roleplay prompts and
@@ -149,7 +189,73 @@ async function handleReply(req, res) {
 // Simple health check -- useful for confirming the server (and API key) are configured
 // correctly right after deploying, without having to click through the whole UI.
 function handleHealth(req, res) {
-  sendJson(res, 200, { ok: true, hasApiKey: !!ANTHROPIC_API_KEY, model: MODEL });
+  sendJson(res, 200, { ok: true, hasApiKey: !!ANTHROPIC_API_KEY, model: MODEL, loggingEnabled: !!pool });
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Upsert-by-round_id: the client generates one random UUID per practice round (see restartObjection
+// in public/index.html) and re-sends this same shape every time something about that round changes
+// worth persisting -- the round ending, or a grade coming back -- so this is always "insert if new,
+// otherwise update" rather than needing separate create/update endpoints. grade_color/grade_text use
+// COALESCE so a later upsert that doesn't include a grade (e.g. the round-end call firing after a
+// grade call already landed) never blanks out a grade that was already saved.
+async function handleLog(req, res) {
+  let parsed;
+  try {
+    const raw = await readBody(req, 200 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, err.statusCode === 413 ? 413 : 400, { error: 'Invalid JSON request body' });
+  }
+
+  if (!pool) {
+    // Logging isn't configured yet -- tell the client it wasn't stored, but don't treat this as an
+    // error. Nothing about practicing a round should depend on this succeeding.
+    return sendJson(res, 200, { ok: true, stored: false });
+  }
+
+  const roundId = parsed && parsed.roundId;
+  if (!roundId || typeof roundId !== 'string' || !UUID_RE.test(roundId)) {
+    return sendJson(res, 400, { error: 'Missing or invalid "roundId" (expected a UUID)' });
+  }
+
+  const deviceId = typeof parsed.deviceId === 'string' ? parsed.deviceId.slice(0, 64) : null;
+  const objectionKey = typeof parsed.objectionKey === 'string' ? parsed.objectionKey.slice(0, 200) : null;
+  const objectionName = typeof parsed.objectionName === 'string' ? parsed.objectionName.slice(0, 200) : null;
+  const voice = typeof parsed.voice === 'string' ? parsed.voice.slice(0, 100) : null;
+  const outcome = typeof parsed.outcome === 'string' ? parsed.outcome.slice(0, 50) : null;
+  const repTurns = Number.isFinite(Number(parsed.repTurns)) ? Math.round(Number(parsed.repTurns)) : null;
+  const transcript = typeof parsed.transcript === 'string' ? parsed.transcript.slice(0, 50000) : null;
+  const gradeColor = typeof parsed.gradeColor === 'string' ? parsed.gradeColor.slice(0, 20) : null;
+  const gradeText = typeof parsed.gradeText === 'string' ? parsed.gradeText.slice(0, 20000) : null;
+  const appVersion = typeof parsed.appVersion === 'string' ? parsed.appVersion.slice(0, 50) : null;
+
+  try {
+    await pool.query(
+      `INSERT INTO conversation_logs
+        (round_id, device_id, objection_key, objection_name, voice, outcome, rep_turns, transcript, grade_color, grade_text, app_version, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+       ON CONFLICT (round_id) DO UPDATE SET
+         device_id = EXCLUDED.device_id,
+         objection_key = EXCLUDED.objection_key,
+         objection_name = EXCLUDED.objection_name,
+         voice = EXCLUDED.voice,
+         outcome = EXCLUDED.outcome,
+         rep_turns = EXCLUDED.rep_turns,
+         transcript = EXCLUDED.transcript,
+         grade_color = COALESCE(EXCLUDED.grade_color, conversation_logs.grade_color),
+         grade_text = COALESCE(EXCLUDED.grade_text, conversation_logs.grade_text),
+         app_version = EXCLUDED.app_version,
+         updated_at = now()`,
+      [roundId, deviceId, objectionKey, objectionName, voice, outcome, repTurns, transcript, gradeColor, gradeText, appVersion]
+    );
+    sendJson(res, 200, { ok: true, stored: true });
+  } catch (err) {
+    console.error('[log] insert/update failed:', err && err.stack ? err.stack : err);
+    // Logging failures should never surface to the rep mid-practice -- swallow it as a soft failure.
+    sendJson(res, 200, { ok: true, stored: false });
+  }
 }
 
 function serveStatic(req, res) {
@@ -184,6 +290,9 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'GET' && req.url === '/api/health') {
     return handleHealth(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/log') {
+    return handleLog(req, res);
   }
   if (req.method === 'GET') {
     return serveStatic(req, res);
