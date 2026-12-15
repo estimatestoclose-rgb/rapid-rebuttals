@@ -79,7 +79,24 @@ async function handleReply(req, res) {
     return sendJson(res, 500, { error: 'Server is missing ANTHROPIC_API_KEY -- set it in your environment and restart the server' });
   }
 
-  console.log('[reply] incoming prompt, ' + prompt.length + ' chars');
+  // Found live 2026-12-16 (Martin, via his fiancee's own use of the site): the end-of-round grade
+  // writeup was visibly cutting off mid-sentence. Every call through this one endpoint -- a single
+  // short roleplay line and the much longer 7-section grade writeup alike -- shared this same fixed
+  // 500-token ceiling, which is plenty for a line but not for a full grade. The client can now ask for
+  // more room via an optional "maxTokens" field (see the grading call in public/index.html); clamped to
+  // a sane range server-side so a request still can't demand something absurd or free.
+  const DEFAULT_MAX_TOKENS = 500;
+  const MAX_ALLOWED_TOKENS = 1200;
+  const MIN_ALLOWED_TOKENS = 100;
+  let maxTokens = DEFAULT_MAX_TOKENS;
+  if (parsed && parsed.maxTokens !== undefined) {
+    const requested = Number(parsed.maxTokens);
+    if (Number.isFinite(requested)) {
+      maxTokens = Math.max(MIN_ALLOWED_TOKENS, Math.min(MAX_ALLOWED_TOKENS, Math.round(requested)));
+    }
+  }
+
+  console.log('[reply] incoming prompt, ' + prompt.length + ' chars, max_tokens=' + maxTokens);
 
   try {
     const upstream = await fetch('https://api.anthropic.com/v1/messages', {
@@ -91,7 +108,7 @@ async function handleReply(req, res) {
       },
       body: JSON.stringify({
         model: MODEL,
-        max_tokens: 500,
+        max_tokens: maxTokens,
         // Haiku 5.5 does invisible "thinking" by default, and those tokens count
         // against max_tokens -- on a long prompt (this app's prompts grow every
         // turn as the transcript builds up) it can burn the whole budget thinking
