@@ -757,7 +757,12 @@
   // you'd be out/around/available," "can you give me a day/time you'd be out," and the bare "what
   // day/time works for the <activity>" framing -- checked against the real failing lines plus the
   // clean replies captured earlier in the same sweep to confirm no new false positives.
-  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor you\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b|\b(is there|what'?s)\s+a\s+(day|time)\b[^.!?]{0,50}\bcome\s+(back|out)\b|\bwhat\s+(day|time)\b[^.!?]{0,40}\b(could|can|would)\b[^.!?]{0,30}\bcome\s+(out|back)\b|\bneed(s)?\s+to\s+be\s+home\b[^.!?]{0,30}\bfor\s+you\s+to\s+come\s+back\b|\b(do you have|is there)\s+a\s+(day|time)\b[^.!?]{0,40}\bthat\s+works?\b|\bwhat\s+(day|time)\b[^.!?]{0,15}\byou'?d\s+be\s+(out|around|available)\b|\bcan\s+you\s+give\s+me\s+a\s+(day|time)\b[^.!?]{0,30}\byou'?d\s+be\s+(out|around|available)\b|\bwhat\s+(day|time)\b[^.!?]{0,10}\bworks?\b[^.!?]{0,15}\bfor the\b/i;
+  // Found live 2026-12-15: "What time would work for them?" (asked right after the rep offered
+  // "today or tomorrow, what works best for you?") slipped straight through -- this regex only ever
+  // covered her bouncing it back with "for you" (to the REP), not third-person "for them" (deflecting
+  // to whoever is actually coming out to look), which is exactly the same non-answer, just phrased
+  // about the crew instead of the rep. Broadened both "for you" checks to "for (you|them)".
+  const HOMEOWNER_SCHEDULE_BOUNCE_RE = /\bwhat\s+(time|day|evening|morning|afternoon)s?\b[^.!?]{0,15}\b(work|works|good|best|convenient)\b[^.!?]{0,10}\bfor (you|them)\b|\bwhen\s+(would|works?|is|are)\b[^.!?]{0,15}\b(good|best|convenient)\b[^.!?]{0,10}\bfor (you|them)\b|\bwhat\s+(evening|day|time|morning|afternoon)\s+(are|were)\s+you\s+thinking\b|\bwhen\s+(were|are)\s+you\s+thinking\b|\bwhat\s+(do|would|did)\s+you\s+(want|like)\s+to\s+(set up|schedule)\b|\b(is there|what'?s)\s+a\s+(day|time)\b[^.!?]{0,50}\bcome\s+(back|out)\b|\bwhat\s+(day|time)\b[^.!?]{0,40}\b(could|can|would)\b[^.!?]{0,30}\bcome\s+(out|back)\b|\bneed(s)?\s+to\s+be\s+home\b[^.!?]{0,30}\bfor\s+you\s+to\s+come\s+back\b|\b(do you have|is there)\s+a\s+(day|time)\b[^.!?]{0,40}\bthat\s+works?\b|\bwhat\s+(day|time)\b[^.!?]{0,15}\byou'?d\s+be\s+(out|around|available)\b|\bcan\s+you\s+give\s+me\s+a\s+(day|time)\b[^.!?]{0,30}\byou'?d\s+be\s+(out|around|available)\b|\bwhat\s+(day|time)\b[^.!?]{0,10}\bworks?\b[^.!?]{0,15}\bfor the\b/i;
   // Explicit prompt rule 1368 already bans the "I'll call you"/"I'll let you know"/"give me your card
   // and I'll reach out" family of stalls from ever ending a round, but had no code-level backstop at
   // all. This catches that whole family: her taking the rep's contact info (or just promising) to
@@ -2828,6 +2833,23 @@
         const finalVagueKept = finalVagueClauses.filter(function(clause){ return clause.trim() && !VAGUE_ANYTIME_RE.test(clause); });
         const finalVagueStripped = finalVagueKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
         parsed = Object.assign({}, parsed, { line: finalVagueStripped || "I'd want an actual day and time before I agree to anything -- what did you have in mind?" });
+      }
+      // Found live 2026-12-15 (Martin, flagged "she set this for me" after a round WON on it): the
+      // clock-time check near the top of this function already exists and already fires once, early --
+      // but like the other checks before they got a final guard, a later corrective block can still
+      // regenerate the line and reintroduce an invented exact hour with no re-check. Confirmed live: the
+      // rep only ever offered "mornings or afternoons" (no clock time anywhere yet), and she still
+      // produced "Does nine o'clock on Thursday sound okay to you?" -- self-scheduling the exact hour,
+      // which the rep then simply confirmed with "ok," and the round won outright on her own invented
+      // time. Added as a seventh guard in this same final pass.
+      if(parsed.line && CLOCK_TIME_RE.test(parsed.line)){
+        const clockTimeAlreadyEstablishedFinal = transcripts[key].some(function(m){ return CLOCK_TIME_RE.test(m.text); });
+        if(!clockTimeAlreadyEstablishedFinal){
+          const finalClockClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+          const finalClockKept = finalClockClauses.filter(function(clause){ return clause.trim() && !CLOCK_TIME_RE.test(clause); });
+          const finalClockStripped = finalClockKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
+          parsed = Object.assign({}, parsed, { line: finalClockStripped || "I'd want to pin down an exact time with you, not just a day." });
+        }
       }
 
       const prevMood = moodScore[key] || 3;
