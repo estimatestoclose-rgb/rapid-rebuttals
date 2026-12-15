@@ -186,27 +186,6 @@ async function handleReply(req, res) {
   }
 }
 
-// TEMPORARY, for verifying the logging pipeline end-to-end right after standing it up -- only
-// returns a row if you already know its exact round_id (an unguessable random UUID), same trust
-// model as the upsert key itself. Remove this once verified; it's not meant to stay in prod as a
-// real way to browse logged conversations.
-async function handleLogDebug(req, res) {
-  if (!pool) return sendJson(res, 200, { ok: true, found: false, reason: 'logging not configured' });
-  const url = new URL(req.url, 'http://localhost');
-  const roundId = url.searchParams.get('roundId');
-  if (!roundId || !UUID_RE.test(roundId)) return sendJson(res, 400, { error: 'pass ?roundId=<uuid>' });
-  try {
-    if (url.searchParams.get('delete') === 'true') {
-      await pool.query('DELETE FROM conversation_logs WHERE round_id = $1', [roundId]);
-      return sendJson(res, 200, { ok: true, deleted: true });
-    }
-    const result = await pool.query('SELECT * FROM conversation_logs WHERE round_id = $1', [roundId]);
-    sendJson(res, 200, { ok: true, found: result.rows.length > 0, row: result.rows[0] || null });
-  } catch (err) {
-    sendJson(res, 500, { error: String(err && err.message || err) });
-  }
-}
-
 // Simple health check -- useful for confirming the server (and API key) are configured
 // correctly right after deploying, without having to click through the whole UI.
 function handleHealth(req, res) {
@@ -314,9 +293,6 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && req.url === '/api/log') {
     return handleLog(req, res);
-  }
-  if (req.method === 'GET' && req.url.startsWith('/api/log-debug')) {
-    return handleLogDebug(req, res);
   }
   if (req.method === 'GET') {
     return serveStatic(req, res);
