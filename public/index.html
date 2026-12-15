@@ -2440,8 +2440,14 @@
       if(ASKS_NAME_RE.test(text) && voiceProfile && voiceProfile.name && parsed.line){
         const nameRe = new RegExp('\\b' + voiceProfile.name + '\\b', 'i');
         if(!nameRe.test(parsed.line)){
+          // Found live (Martin): this used to tack "I'm <Name>." onto the END of whatever the model's
+          // own line already was -- which reads as a bolted-on afterthought every time the model's
+          // natural reply skipped her name (the common case this guarantee exists for at all), e.g.
+          // "...before anybody starts talking about replacing it. I'm Susan." A real person leads with
+          // their name when directly asked, so prepend it instead: her name answers the question first,
+          // then whatever else she had to say follows.
           const trimmed = parsed.line.trim();
-          parsed.line = trimmed + (/[.?!]$/.test(trimmed) ? '' : '.') + ' I\'m ' + voiceProfile.name + '.';
+          parsed.line = 'I\'m ' + voiceProfile.name + '. ' + trimmed;
         }
       }
       // FINAL SAFETY NET, found live 2026-12-14: the invented-day/time and household-availability leak
