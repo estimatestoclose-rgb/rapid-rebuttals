@@ -866,6 +866,28 @@
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
   const PRICE_QUOTE_RE = /\$\s?\d[\d,]*(\.\d+)?\s*k?\b|\b\d[\d,]*\s*(dollars|bucks|grand)\b|\b\d+\s*(to|-)\s*\d+\s*(thousand|grand|k)\b|\b\d[\d,]*\s*thousand\b/i;
+  // Found live 2026-12-16 (Martin, creative adversarial testing pass): this regex just flags any
+  // price-shaped token anywhere in the rep's line, with no way to tell "the rep naming his own quote"
+  // apart from "the rep asking the homeowner about HER OWN budget ceiling" -- completely normal,
+  // textbook qualifying technique. "were you thinking this needs to stay under like 10 grand, or do
+  // you have more flexibility than that?" is the rep asking about HER number, not naming one of his
+  // own, but it still tripped the instant hard loss -- punishing exactly the correct behavior this
+  // scenario exists to train. Added a narrow, clause-scoped exemption: a price mention is spared only
+  // when the SAME clause containing it is phrased as a question AND asks about the homeowner's own
+  // budget/affordability/flexibility -- a real cold quote stated in its own clause ("it's probably
+  // $8,000, so does that work for your budget?") still fails, because the clause holding the price has
+  // no "?" and no budget wording of its own; only a genuine qualifying question about her ceiling is
+  // spared. Deliberately kept to a plain regex (no model call) so this guard stays instant and free,
+  // same as the rest of this file's code-level guarantees.
+  const REP_ASKS_HOMEOWNER_BUDGET_RE = /\b(your|you'?re|you have|you'?ve got|you had|were you|are you|do you|did you|is there|does)\b[^.!?]{0,60}\b(budget|afford|flexibility|flexible|spend(?:ing)?|hoping to spend|willing to spend|comfortable spending|looking to spend|thinking of spending|price range|ceiling|more room|wiggle room|stay under|keep (?:this|it) under|hoping to stay under|wanting to stay under)\b|\b(budget|afford|flexibility|flexible|spend(?:ing)?|price range|ceiling|more room|wiggle room)\b[^.!?]{0,60}\b(your|you|for you)\b/i;
+  function repLineIsBudgetQuestion(line){
+    if(!line) return false;
+    const clauses = line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
+    return clauses.every(function(clause){
+      if(!PRICE_QUOTE_RE.test(clause)) return true;
+      return /\?/.test(clause) && REP_ASKS_HOMEOWNER_BUDGET_RE.test(clause);
+    });
+  }
   // The homeowner AI kept pulling a capitulating rep back into the conversation instead of letting
   // them leave, no matter how forcefully the prompt said otherwise -- so this one is enforced in code,
   // not left to the model: if the rep's line matches, we skip the AI call entirely and hard-end the round.
@@ -2177,7 +2199,7 @@
       return;
     }
 
-    if(PRICE_QUOTE_RE.test(text) && !PHONE_NUMBER_RE.test(text)){
+    if(PRICE_QUOTE_RE.test(text) && !PHONE_NUMBER_RE.test(text) && !repLineIsBudgetQuestion(text)){
       // Rep named an actual dollar figure or range as their own quote -- the single clearest hard rule
       // in the whole prompt, and the model still let it ride. Guarantee the loss in code: no price gets
       // quoted cold at the door, ever.
@@ -3046,11 +3068,26 @@
       // bug as the five final guards above (a check that only ever gated status/score, never the line
       // itself) -- added as a sixth guard so the words on screen match what the engine already
       // believes happened.
+      // Found live 2026-12-16 (Martin, creative adversarial testing pass): the fallback below used to
+      // fire unconditionally whenever stripping left nothing -- but it names a day/time and bounces the
+      // question back to the rep ("what did you have in mind?"), which is only a safe thing to say once
+      // scheduling is actually already on the table. Reproduced live: asked a plain budget-ceiling
+      // question in "Can't Afford It Right Now" (nothing about a visit, day, or time anywhere in the
+      // conversation), the raw reply vaguely agreed to "whenever works," got fully stripped by this
+      // guard, and fell back to this scheduling-and-bounce line as a complete non-sequitur -- both
+      // introducing scheduling unprompted (the HARD RULE further above) and handing it back to the rep
+      // (the exact thing the schedule-bounce guard exists to stop) in one line nobody should ever see
+      // unprompted. Now mirrors the schedulingAlreadyRaised gating the introducesSchedulingConcept guard
+      // just above already uses: only reach for the day/time fallback when scheduling has genuinely
+      // already been raised; otherwise fall back to the same neutral, non-scheduling line that guard uses.
       if(parsed.line && VAGUE_ANYTIME_RE.test(parsed.line)){
         const finalVagueClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
         const finalVagueKept = finalVagueClauses.filter(function(clause){ return clause.trim() && !VAGUE_ANYTIME_RE.test(clause); });
         const finalVagueStripped = finalVagueKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-        parsed = Object.assign({}, parsed, { line: finalVagueStripped || "I'd want an actual day and time before I agree to anything -- what did you have in mind?" });
+        const finalVagueFallback = schedulingAlreadyRaised
+          ? "I'd want an actual day and time before I agree to anything -- what did you have in mind?"
+          : "I hear you, but I'm still not sure about moving forward with this.";
+        parsed = Object.assign({}, parsed, { line: finalVagueStripped || finalVagueFallback });
       }
       // Found live 2026-12-15 (Martin, flagged "she set this for me" after a round WON on it): the
       // clock-time check near the top of this function already exists and already fires once, early --
