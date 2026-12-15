@@ -791,7 +791,23 @@
   // substantive length) that isn't a tie-down ("right?", "fair enough?") and isn't already covered by
   // the dedicated scheduling-offer/scheduling-bounce checks elsewhere, which handle those cases on their
   // own terms.
-  const TIE_DOWN_QUESTION_RE = /\b(right|correct|fair enough|wouldn'?t you agree|doesn'?t it|isn'?t that right|ok(ay)?|sound good|sounds good|work(s)? for you|work(s)? out)\?\s*$/i;
+  // Per Martin, 2026-12-16: this whole gate used to require a literal trailing "?" before it would even
+  // consider a rep line a real question -- a real blind spot, since this app's whole premise is voice
+  // transcripts, and STT output routinely drops punctuation entirely ("okay no problem what concerns
+  // you the most about your roof" with no "?" anywhere). The ending anchor here is loosened from
+  // requiring "\?\s*$" to an optional "[.?!]?\s*$" so a tie-down phrase is still recognized and excluded
+  // whether or not the transcript happened to include its question mark.
+  const TIE_DOWN_QUESTION_RE = /\b(right|correct|fair enough|wouldn'?t you agree|doesn'?t it|isn'?t that right|ok(ay)?|sound good|sounds good|work(s)? for you|work(s)? out)[.?!]?\s*$/i;
+  // Companion to the loosened gate below: a cheap, deterministic stand-in for "does this line read as a
+  // question" when punctuation can't be trusted. Matches a wh-word (what/who/when/where/why/how/which)
+  // or a yes/no auxiliary-inversion opener (is/are/do/does/did/can/could/would/will/have/has/may/might),
+  // allowing up to three throwaway words first (fillers reps actually use out loud: "okay so what
+  // concerns you," "oh and how many windows," "no great and what kind of project"). This is a heuristic,
+  // not true language understanding -- it will miss a real question phrased as a rising-tone statement
+  // with no wh-word or inversion at all ("you got a license number or something"). Good enough to close
+  // the specific, common, found-live gap (STT dropping punctuation on an otherwise ordinary question),
+  // not a claim that it catches every real question there is.
+  const QUESTION_LEAD_RE = /^(?:\S+\s+){0,3}(what|who|whom|whose|when|where|why|how|which|is|are|was|were|do|does|did|can|could|would|will|shall|should|have|has|had|may|might)\b/i;
   // Found live: REP_SCHEDULING_PROMPT_RE (used elsewhere to detect "has scheduling been raised at all")
   // is too broad an exclusion here -- its generic "\bwhat (day|time|evening|morning|afternoon)\b" clause
   // excludes an innocuous informational question too ("what time does your husband usually get home?"),
@@ -801,7 +817,12 @@
   const SCHEDULING_OFFER_WORDS_RE = /\bschedul|\bappointment\b|\bcome (by|out|over)\b|\bstop by\b|\bswing by\b|\bset (you |something )?up\b|\bbook\b|\bfree estimate\b|\btake a (quick )?look\b|\bsend (someone|a rep|a guy|a crew)\b|\bget you on the (calendar|schedule)\b|\bwhat works\b|\bgood time\b|\bconvenient time\b|\bwhen (works|would work|is good)\b/i;
   function isRealDirectQuestion(line){
     const trimmed = (line || '').trim();
-    if(!/\?\s*$/.test(trimmed)) return false;
+    const endsWithQuestionMark = /\?\s*$/.test(trimmed);
+    // Found live, 2026-12-16: requiring a literal "?" missed real rep questions whenever the voice
+    // transcript dropped punctuation -- which is routine, not an edge case, for this app. If there's no
+    // "?" to go on, fall back to the cheap QUESTION_LEAD_RE shape-check above instead of assuming it's
+    // not a question at all.
+    if(!endsWithQuestionMark && !QUESTION_LEAD_RE.test(trimmed)) return false;
     if(TIE_DOWN_QUESTION_RE.test(trimmed)) return false;
     if(TWO_TIME_CHOICE_RE.test(trimmed)) return false;
     if(SCHEDULING_OFFER_WORDS_RE.test(trimmed)) return false;
