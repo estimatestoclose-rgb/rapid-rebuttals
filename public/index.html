@@ -32,7 +32,7 @@
   }
   *{box-sizing:border-box}
   [hidden]{display:none !important}
-  body{background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;height:100%;display:flex;flex-direction:column;overflow:hidden}
+  body{background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
   html{height:100%}
   h1,h2,.display{font-family:"Oswald","Space Grotesk",sans-serif;font-weight:700;letter-spacing:.02em}
   .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
@@ -84,11 +84,18 @@
   .grade-dot.yellow{background:#d4a017}
   .grade-dot.green{background:#2e7d4f}
 
-  .control-panel{max-width:760px;margin:16px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;box-shadow:0 1px 2px rgba(22,35,58,0.04);display:flex;flex-direction:column;gap:14px}
+  .control-panel{max-width:760px;margin:16px auto 0;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px 16px;box-shadow:0 1px 2px rgba(22,35,58,0.04);display:flex;align-items:center;gap:12px}
+  .control-divider{width:1px;align-self:stretch;background:var(--border);flex:0 0 auto}
+  @media (max-width:760px){
+    .control-panel{flex-direction:column;align-items:stretch;gap:12px}
+    .control-divider{width:100%;height:1px}
+    .stats-row{justify-content:center}
+  }
   .mode-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.82rem;color:var(--fg-muted)}
-  .rapid-row{justify-content:space-between;gap:12px;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:9px 12px}
-  .rapid-label{display:inline-flex;align-items:center;gap:8px;font-family:"Barlow",sans-serif;font-weight:700;font-size:0.82rem;letter-spacing:.02em;text-transform:uppercase;color:var(--fg)}
-  .rapid-label svg{width:16px;height:16px;color:var(--accent);flex:0 0 auto}
+  .toggles-col{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
+  .rapid-row{justify-content:space-between;gap:10px;background:none;border:none;padding:0;border-radius:0}
+  .rapid-label{display:inline-flex;align-items:center;gap:6px;font-family:"Barlow",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.02em;text-transform:uppercase;color:var(--fg);white-space:nowrap}
+  .rapid-label svg{width:14px;height:14px;color:var(--accent);flex:0 0 auto}
   .mode-toggle{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none;background:none;border:none;color:inherit;font:inherit;padding:0}
   .switch{width:34px;height:20px;border-radius:999px;background:var(--chip);border:1px solid var(--border);position:relative;transition:background .15s;flex:0 0 auto}
   .switch.on{background:var(--accent);border-color:var(--accent)}
@@ -106,21 +113,27 @@
   .celebrate-close{position:absolute;top:8px;right:8px;background:none;border:none;color:var(--fg-muted);font-size:1.1rem;line-height:1;cursor:pointer;padding:6px 8px;border-radius:6px}
   .celebrate-close:hover{color:var(--fg);background:var(--bg)}
   @media (max-width:480px){.celebrate-banner{top:8px;padding:14px 40px 14px 16px}}
-  .stats-row{display:flex;gap:10px}
-  .stat-block{flex:1 1 0;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:8px 12px;text-align:center}
-  .stat-block .stat-label{font-size:0.64rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted);font-weight:600}
-  .stat-block .stat-value{font-size:1.15rem;font-weight:700;color:var(--accent);font-family:"Oswald",sans-serif}
+  .stats-row{display:flex;gap:14px;flex:0 0 auto}
+  .stat-block{text-align:center}
+  .stat-block .stat-label{font-size:0.68rem;color:var(--fg-muted);font-weight:600}
+  .stat-block .stat-value{font-size:1.3rem;font-weight:700;color:var(--fg);font-family:"Oswald",sans-serif}
 
-  .log{max-width:760px;margin:0 auto;padding:18px 0 8px;display:flex;flex-direction:column;gap:14px}
+  .log{max-width:760px;margin:0 auto;padding:18px 0 8px;display:flex;flex-direction:row;align-items:flex-start;gap:16px}
+  .log-messages{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:14px}
   .row{display:flex;gap:10px;max-width:86%}
   .row.rep{align-self:flex-end;flex-direction:row-reverse}
   .row.homeowner{align-self:flex-start}
   .row.system{align-self:center;max-width:95%}
   .avatar{flex:0 0 auto;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;font-family:"Oswald",sans-serif;letter-spacing:.02em}
   .row.rep .avatar{background:var(--rep-bubble);color:var(--rep-fg)}
-  .sticky-avatar{position:sticky;top:0;z-index:2;background:var(--bg);display:flex;justify-content:center;padding:10px 0 12px;margin-bottom:2px}
-  .sticky-avatar .avatar.photo{width:96px;height:96px;border-radius:16px;box-shadow:0 10px 22px -10px rgba(22,35,58,0.35)}
-  @media (max-width:520px){.sticky-avatar .avatar.photo{width:76px;height:76px}}
+  .sticky-avatar{position:sticky;top:12px;z-index:2;flex:0 0 auto}
+  .sticky-avatar .avatar.photo{width:132px;height:132px;border-radius:16px;box-shadow:0 12px 24px -12px rgba(22,35,58,0.4)}
+  @media (max-width:640px){
+    .log{flex-direction:column;align-items:center;gap:8px}
+    .log-messages{width:100%}
+    .sticky-avatar{position:sticky;top:0;background:var(--bg);padding:8px 0;align-self:center}
+    .sticky-avatar .avatar.photo{width:84px;height:84px}
+  }
   .mouth-shape{transform-box:fill-box;transform-origin:50% 50%}
   .avatar.talking .mouth-shape{animation:mouth-talk .32s ease-in-out infinite}
   @keyframes mouth-talk{0%,100%{transform:scaleY(1)}20%{transform:scaleY(1.9)}45%{transform:scaleY(.1)}70%{transform:scaleY(1.55)}}
@@ -173,20 +186,23 @@
   footer{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding-bottom:max(10px, env(safe-area-inset-bottom,0px))}
   .composer-inner{max-width:760px;margin:0 auto;padding-top:10px;display:flex;flex-direction:column;gap:8px}
   .actions-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .coach-btn,.reset-link{white-space:nowrap}
+  @media (max-width:480px){ .actions-row{flex-wrap:wrap;row-gap:8px} }
   .reset-link{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);color:var(--fg-muted);font-size:0.76rem;font-weight:600;cursor:pointer;padding:0 14px;height:36px;border-radius:999px;font-family:"Barlow",sans-serif}
   .reset-link svg{width:15px;height:15px;flex:0 0 auto}
   .reset-link:hover{border-color:var(--accent);color:var(--accent)}
   .coach-btn{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--accent);background:transparent;color:var(--accent);font-size:0.78rem;font-weight:700;border-radius:999px;padding:0 14px;height:36px;cursor:pointer;font-family:"Barlow",sans-serif}
   .coach-btn svg{width:15px;height:15px;flex:0 0 auto}
   .coach-btn:disabled{opacity:.4;cursor:not-allowed}
-  .input-row{display:flex;gap:8px;align-items:center}
-  textarea{flex:1;min-width:0;resize:none;border:1px solid var(--border);background:var(--surface);color:var(--fg);border-radius:999px;padding:10px 16px;font-size:0.92rem;font-family:inherit;max-height:110px}
-  textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .input-row{display:flex;gap:8px;align-items:flex-end}
+  .input-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 6px 5px 14px}
+  textarea{flex:1;min-width:0;resize:none;border:none;background:transparent;color:var(--fg);padding:5px 4px;font-size:0.92rem;font-family:inherit;max-height:110px}
+  textarea:focus{outline:none}
   .send-btn{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:0 18px;height:42px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
   .send-btn svg{width:15px;height:15px;flex:0 0 auto}
   .send-btn:disabled{opacity:.4;cursor:not-allowed}
-  .mic-btn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:1px solid var(--border);background:var(--bg);color:var(--fg-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
-  .mic-btn.listening{background:var(--danger);border-color:var(--danger);color:#fff;animation:pulse 1.2s infinite}
+  .mic-btn{flex:0 0 auto;width:30px;height:30px;border-radius:50%;border:none;background:none;color:var(--fg-muted);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+  .mic-btn.listening{background:var(--danger);color:#fff;animation:pulse 1.2s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
   .left-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .voice-toggle{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:0 0 auto}
@@ -194,7 +210,7 @@
 
   .product-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .product-label{font-size:0.78rem;color:var(--fg-muted)}
-  .product-btn{display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1.5px solid var(--border);color:var(--fg-muted);font-size:0.78rem;font-weight:700;padding:8px 14px;border-radius:999px;cursor:pointer;font-family:"Barlow",sans-serif}
+  .product-btn{display:inline-flex;align-items:center;gap:5px;background:var(--surface);border:1.5px solid var(--border);color:var(--fg-muted);font-size:0.74rem;font-weight:700;padding:7px 11px;border-radius:999px;cursor:pointer;font-family:"Barlow",sans-serif;white-space:nowrap}
   .product-btn svg{width:15px;height:15px;flex:0 0 auto}
   .product-btn.active{border-color:var(--accent);color:var(--accent-fg);background:var(--accent)}
   .product-badge{display:none;align-items:center;gap:6px;font-size:0.76rem;color:var(--accent);font-weight:700;margin:2px 0 0;letter-spacing:.02em;text-transform:uppercase}
@@ -262,14 +278,18 @@
         <button class="product-btn" id="productBtnGutters" type="button" data-product="gutters"></button>
         <button class="product-btn" id="productBtnRoofing" type="button" data-product="roofing"></button>
       </div>
+      <div class="control-divider"></div>
       <div class="stats-row" id="statsRow"></div>
-      <div class="mode-row rapid-row">
-        <span class="rapid-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Rapid Fire</span>
-        <button class="mode-toggle" id="seqToggle" type="button"><span class="switch" id="seqSwitch"><span class="knob"></span></span></button>
-      </div>
-      <div class="mode-row rapid-row">
-        <span class="rapid-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Lead With Your Pitch</span>
-        <button class="mode-toggle" id="openerToggle" type="button"><span class="switch" id="openerSwitch"><span class="knob"></span></span></button>
+      <div class="control-divider"></div>
+      <div class="toggles-col">
+        <div class="mode-row rapid-row">
+          <span class="rapid-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Rapid Fire</span>
+          <button class="mode-toggle" id="seqToggle" type="button"><span class="switch" id="seqSwitch"><span class="knob"></span></span></button>
+        </div>
+        <div class="mode-row rapid-row">
+          <span class="rapid-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>Lead With Your Pitch</span>
+          <button class="mode-toggle" id="openerToggle" type="button"><span class="switch" id="openerSwitch"><span class="knob"></span></span></button>
+        </div>
       </div>
     </div>
     <div class="section-header">
@@ -305,10 +325,12 @@
       </button>
     </div>
     <div class="input-row">
-      <button class="mic-btn" id="micBtn" type="button" hidden aria-pressed="false" aria-label="Dictate your line" title="Dictate your line">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
-      </button>
-      <textarea id="input" rows="1" placeholder="Type what you'd say to the homeowner..."></textarea>
+      <div class="input-wrap">
+        <button class="mic-btn" id="micBtn" type="button" hidden aria-pressed="false" aria-label="Dictate your line" title="Dictate your line">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
+        <textarea id="input" rows="1" placeholder="Type what you'd say to the homeowner..."></textarea>
+      </div>
       <button class="send-btn" id="sendBtn" type="button">
         <span>Send</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
@@ -1500,6 +1522,8 @@
 
   function renderLog(){
     logEl.innerHTML = '';
+    const messagesWrap = document.createElement('div');
+    messagesWrap.className = 'log-messages';
     if(current){
       const sticky = document.createElement('div');
       sticky.className = 'sticky-avatar';
@@ -1511,6 +1535,7 @@
         + '</div>';
       logEl.appendChild(sticky);
     }
+    logEl.appendChild(messagesWrap);
     const msgs = transcripts[current];
     if(msgs.length === 0){
       // Found live (Martin): with no homeowner message yet, there was nothing on screen but a plain
@@ -1520,16 +1545,16 @@
       // which still gets its own proper random pick later in pushObjectionLine) instead of a plain
       // system card, so her face is visible the whole time you're composing your opener.
       if(awaitingOpener[current]){
-        logEl.appendChild(bubbleRow('homeowner', "(standing at the door, waiting for you to open)", {mood: 3}));
+        messagesWrap.appendChild(bubbleRow('homeowner', "(standing at the door, waiting for you to open)", {mood: 3}));
       } else {
-        logEl.appendChild(bubbleRow('system', 'Scenario loaded. The homeowner will open with their objection -- read it, then reply as you would in a real doorstep conversation.'));
+        messagesWrap.appendChild(bubbleRow('system', 'Scenario loaded. The homeowner will open with their objection -- read it, then reply as you would in a real doorstep conversation.'));
       }
     }
     let lastHomeownerIdx = -1;
     for(let i = msgs.length - 1; i >= 0; i--){ if(msgs[i].speaker === 'homeowner'){ lastHomeownerIdx = i; break; } }
     msgs.forEach((m,i)=>{
       const talking = i === lastHomeownerIdx && speakingKey === current;
-      logEl.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, win:m.win, loss:m.loss, mood:m.mood, talking}));
+      messagesWrap.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, win:m.win, loss:m.loss, mood:m.mood, talking}));
     });
     logEl.scrollTop = logEl.scrollHeight;
     main_scroll();
