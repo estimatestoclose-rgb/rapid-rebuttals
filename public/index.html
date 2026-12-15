@@ -807,7 +807,15 @@
   // with no wh-word or inversion at all ("you got a license number or something"). Good enough to close
   // the specific, common, found-live gap (STT dropping punctuation on an otherwise ordinary question),
   // not a claim that it catches every real question there is.
-  const QUESTION_LEAD_RE = /^(?:\S+\s+){0,3}(what|who|whom|whose|when|where|why|how|which|is|are|was|were|do|does|did|can|could|would|will|shall|should|have|has|had|may|might)\b/i;
+  // Found live while building the stale-turn check this feeds: the first version matched any one of
+  // is/are/do/does/did/etc. appearing within the first few words at all, with nothing after it -- so
+  // "okay my name is Marty" matched, because "is" showed up in word position 4, even though that's an
+  // ordinary declarative "my name IS Marty," not an inverted question. A real yes/no question INVERTS
+  // subject and auxiliary ("is THIS a good time," "do YOU have a minute"); a declarative sentence has
+  // the subject first ("my name is Marty"). Split the auxiliary case out from the wh-word case and
+  // require it to be immediately followed by a subject pronoun/"there" -- the actual inversion signal --
+  // instead of matching the bare auxiliary word anywhere near the front.
+  const QUESTION_LEAD_RE = /^(?:\S+\s+){0,3}(what|who|whom|whose|when|where|why|how|which)\b|^(?:\S+\s+){0,3}(is|are|was|were|do|does|did|can|could|would|will|shall|should|have|has|had|may|might)\s+(i|you|he|she|it|we|they|there|y'?all)\b/i;
   // Found live: REP_SCHEDULING_PROMPT_RE (used elsewhere to detect "has scheduling been raised at all")
   // is too broad an exclusion here -- its generic "\bwhat (day|time|evening|morning|afternoon)\b" clause
   // excludes an innocuous informational question too ("what time does your husband usually get home?"),
@@ -997,7 +1005,12 @@
         events.push({amount:20, label:'REPEATED BACK HER SPECIFIC PROBLEM'});
       }
     }
-    const endsWithQuestion = /\?\s*$/.test(trimmed);
+    // Found live 2026-12-16: same literal-"?"-required blind spot as isRealDirectQuestion() had --
+    // on a voice-transcribed app, a rep's real question routinely has no "?" in the transcript at all,
+    // so a punctuation-only check was silently denying credit (including the big first-reply bonus
+    // below) for a rep who DID ask a real question. Falls back to the same QUESTION_LEAD_RE shape-check
+    // used there when there's no literal mark to go on.
+    const endsWithQuestion = /\?\s*$/.test(trimmed) || QUESTION_LEAD_RE.test(trimmed);
     const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
     if(turnNumber === 1 && endsWithQuestion && wordCount >= 6){
       // Overcoming the opening objection with a real statement AND a question, right out of the gate --
@@ -1099,6 +1112,7 @@
   let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
+  let staleTurnCount = {}; // key -> consecutive rep turns with no real question AND no other earned progress (see STALE_TURN_LIMIT below)
   let openerMode = false; // true: "Lead With Your Pitch" toggle is on -- new rounds wait for the rep's own cold-open line before showing the homeowner's scripted brush-off
   let awaitingOpener = {}; // key -> true while a round in openerMode is still waiting on the rep's first (ungraded, unsent-to-model) opener line
   let scheduleYesRoll = {}; // key -> true (60% of rounds): say yes outright to a specific day/time the rep proposes.
@@ -1108,6 +1122,16 @@
                             // of "60% of the time" (which it cannot track reliably across independent calls).
   let busy = false;
   const MAX_REP_TURNS = 7; // Was 5, which cut off the real overcome->name->estimate->phone->time->book flow (6 turns) before the rep could ever book -- confirmed live 2026-12-14 that following the correct process to the letter guaranteed NO SALE every time. Raised to 7 so the full legitimate sequence fits with one turn of buffer for extra objection-handling, without being unlimited.
+  // Per Martin, 2026-12-16, direct from 20 years running doors: a rep who finishes a turn without
+  // asking a question has handed control of the conversation back to the homeowner -- that's when she
+  // either raises a new objection or just declines, because nothing is holding the conversation open
+  // on the rep's own terms anymore. 3 consecutive turns with neither a real question NOR any other
+  // earned progress (a scored point, or solid proof given) is the bar for "she lost interest and let
+  // it drop" -- deliberately a streak, not a single miss, so one misread turn (garbled STT, a borderline
+  // classification) can't end a round outright; the very next real question or bit of progress resets
+  // it to zero. Starts tracking from the rep's SECOND turn -- the opening line is a grace period (a cold
+  // open/introduction legitimately has no question yet).
+  const STALE_TURN_LIMIT = 3;
   const SILENCE_MS = 2000; // level 1: auto-send the rep's line after this many ms of mic silence
   const AUTO_ADVANCE_ENABLED = false; // TEMP: flip back to true to restore auto-advance after a win -- off for now so transcripts stay on screen to copy
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
@@ -1323,6 +1347,32 @@
     score += amount;
     updateLiveScore();
     showPointToast(amount, label);
+    playPointDingTone();
+  }
+
+  // Per Martin, 2026-12-16: a point toast was easy to miss visually, especially mid-round with
+  // attention on the conversation -- a short audio cue makes earning points actually register in the
+  // moment, same idea as playLossTone() below for the loss side. Quick bright two-note chime, not a
+  // jarring alert -- deliberately short so several points landing on the same turn (a reply that earns
+  // more than one event) don't stack into a long, annoying sound.
+  function playPointDingTone(){
+    try{
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if(!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1318.5, ctx.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.25);
+      osc.onended = ()=>{ ctx.close().catch(()=>{}); };
+    } catch(e){}
   }
 
   function awardPointEvents(events){
@@ -1678,7 +1728,7 @@
     stopDictationIfListening();
     inputEl.value = ''; autosize();
     transcripts[key] = []; startedAt[key] = null;
-    scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false;
+    scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false; staleTurnCount[key] = 0;
     plantedFact[key] = pickPlantedFact();
     scheduleYesRoll[key] = Math.random() < 0.6;
     awaitingOpener[key] = openerMode;
@@ -1977,7 +2027,26 @@
     repTurnCount[key] = (repTurnCount[key]||0) + 1;
     const sc = OBJECTIONS[key];
     const voiceProfile = sc && VOICE_PROFILE[sc.voice];
-    awardPointEvents(detectRepPoints(text, repTurnCount[key], voiceProfile && voiceProfile.name, revealedFactKeywords(key)));
+    const repPointEventsThisTurn = detectRepPoints(text, repTurnCount[key], voiceProfile && voiceProfile.name, revealedFactKeywords(key));
+    awardPointEvents(repPointEventsThisTurn);
+
+    // See STALE_TURN_LIMIT above: update the no-question/no-progress streak off the rep's raw line,
+    // before the homeowner's reply is even generated -- whether SHE ends up reacting to it is decided
+    // once that reply comes back, further down, right alongside the existing MAX_REP_TURNS check.
+    // Progress is "did detectRepPoints() actually award anything this turn" -- the same, already-tuned
+    // scoring signal used everywhere else in the app for "the rep did something real" (a tie-down, a
+    // local-credibility detail, an assumptive next step, etc.), not a separate ad hoc check. Found live
+    // while building this: REP_CONCRETE_PROOF_RE alone is too loose a stand-in for "progress" -- it
+    // matches a rep just stating his own name ("my name is Marty"), which is ordinary small talk, not
+    // actual ground gained on the objection, and would have reset the streak on exactly the kind of
+    // turn this feature exists to catch.
+    if(repTurnCount[key] <= 1){
+      staleTurnCount[key] = 0; // grace period: the opening line doesn't need a question yet
+    } else if(isRealDirectQuestion(text) || repPointEventsThisTurn.length > 0){
+      staleTurnCount[key] = 0;
+    } else {
+      staleTurnCount[key] = (staleTurnCount[key] || 0) + 1;
+    }
 
     if(CAPITULATION_RE.test(text)){
       // Rep flat-out agreed to give up and leave -- end this immediately and deterministically rather
@@ -3030,6 +3099,15 @@
       } else if(scenarioStatus[key] === 'closed'){
         ended[key] = true;
         transcripts[key].push({speaker:'system', text:'The door closed there. Get your grade below to see what to change, or reset to try again.', loss:true});
+        flashLoss(); playLossTone();
+      } else if(staleTurnCount[key] >= STALE_TURN_LIMIT){
+        // See STALE_TURN_LIMIT above -- the rep went several turns in a row without asking a real
+        // question or earning any other real progress, so a real homeowner loses interest and lets it
+        // drop rather than the round grinding on to the full MAX_REP_TURNS cap regardless. Checked
+        // before the turn cap below since this is meant to end the round earlier than that whenever it
+        // applies.
+        ended[key] = true;
+        transcripts[key].push({speaker:'system', text:"She lost interest -- too many turns in a row without a real question or any new ground gained, so she let it drop instead of riding it out. Get your grade below to see what to change, or reset to try again.", loss:true});
         flashLoss(); playLossTone();
       } else if(repTurnCount[key] >= MAX_REP_TURNS){
         // Per Martin, explicit: if the only reason this round isn't already won is her hedge on an
