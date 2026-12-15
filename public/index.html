@@ -17,14 +17,6 @@
     --hero-1:#0b1830; --hero-2:#1c4fc0; --hero-accent:#5b9bff; --hero-fg-muted:#aec3ea;
     color-scheme: light;
   }
-  /* Product theme: Roofing is the default look (blue) and is unchanged.
-     Gutters & Guards recolors into greens; Windows keeps the base blue but shifted slightly. */
-  :root[data-product="gutters"]{
-    --accent:#16a34a; --accent-fg:#ffffff; --rep-bubble:#16a34a; --rep-fg:#ffffff;
-  }
-  :root[data-product="windows"]{
-    --accent:#2563eb; --accent-fg:#ffffff; --rep-bubble:#2563eb; --rep-fg:#ffffff;
-  }
   .camo-strip{
     height:4px; flex:0 0 auto;
     background-color:var(--border);
@@ -210,14 +202,6 @@
   .voice-toggle{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:0 0 auto}
   .voice-toggle.voice-on{border-color:var(--accent);color:var(--accent)}
 
-  .product-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .product-label{font-size:0.78rem;color:var(--fg-muted)}
-  .product-btn{display:inline-flex;align-items:center;gap:5px;background:var(--surface);border:1.5px solid var(--border);color:var(--fg-muted);font-size:0.74rem;font-weight:700;padding:7px 11px;border-radius:999px;cursor:pointer;font-family:"Barlow",sans-serif;white-space:nowrap}
-  .product-btn svg{width:15px;height:15px;flex:0 0 auto}
-  .product-btn.active{border-color:var(--accent);color:var(--accent-fg);background:var(--accent)}
-  .product-badge{display:none;align-items:center;gap:6px;font-size:0.76rem;color:var(--accent);font-weight:700;margin:2px 0 0;letter-spacing:.02em;text-transform:uppercase}
-  .product-badge.shown{display:inline-flex}
-  .product-badge svg{width:16px;height:16px}
 
   header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2));border-bottom:none;position:relative;overflow:hidden}
   header.drill-mode{background:var(--surface);border-bottom:1px solid var(--border)}
@@ -263,7 +247,6 @@
       </button>
       <h2 class="plain-title">The Objection Drill</h2>
     </div>
-    <div class="product-badge" id="productBadge"></div>
     <div class="live-score" id="liveScore">&#9733; 0</div>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
@@ -277,12 +260,6 @@
 <main class="gutter">
   <div id="homeScreen">
     <div class="control-panel">
-      <div class="product-row">
-        <button class="product-btn" id="productBtnWindows" type="button" data-product="windows"></button>
-        <button class="product-btn" id="productBtnGutters" type="button" data-product="gutters"></button>
-        <button class="product-btn" id="productBtnRoofing" type="button" data-product="roofing"></button>
-      </div>
-      <div class="control-divider"></div>
       <div class="stats-row" id="statsRow"></div>
       <div class="control-divider"></div>
       <div class="toggles-col">
@@ -494,6 +471,14 @@
     "there's moss or dark algae streaking on the side of the roof that doesn't get much sun": ["moss","algae"],
     "there's a soft or slightly sagging spot noticed walking near one of the eaves": ["sagging","soft spot","eaves"]
   };
+
+  // Per Martin, 2026-12-16: dropped the windows/gutters/roofing "selling X" selection entirely --
+  // a real homeowner doesn't know in advance which one project a canvasser showed up to pitch, and
+  // two live transcripts the same day showed the rep pivoting mid-conversation between roof and
+  // window questions with no trouble at all. She should just be grounded on the whole house at once,
+  // not pre-committed to one category. ALL_FACTS merges every product's planted-detail pool into a
+  // single pool pickPlantedFact() draws from regardless of what the rep ends up asking about.
+  const ALL_FACTS = Object.keys(PRODUCTS).reduce((acc, pid) => acc.concat(PRODUCTS[pid].facts), []);
 
   const HAIR = {
     male: {
@@ -1073,14 +1058,6 @@
   let bestStreak = 0;
   let hardMode = {}; // key -> true while replaying that objection in hard mode
   let allClearedCelebrated = false; // true once the "cleared every objection" banner has fired this session
-  // Found live 2026-12-15: selectedProduct defaulted to null, and pickPlantedFact() bails out
-  // immediately whenever it's null -- so unless the rep manually clicked a product pill first
-  // (nothing in the UI prompts that), the entire 6-facts-per-product variety pool below was dead
-  // code and the model was inventing house-problem details from scratch, which is exactly why it
-  // kept converging on the same generic lines ("leak near the chimney") across repeat sessions.
-  // Default to a random product so the grounding/variety system is always live; the rep can still
-  // click a different pill (or the same one, to clear it back to null) at any time.
-  let selectedProduct = ['windows','gutters','roofing'][Math.floor(Math.random()*3)]; // null | 'windows' | 'gutters' | 'roofing' -- picked once for the whole session, randomized by default
   let plantedFact = {}; // key -> the specific fact text (if any) randomly chosen to surface in that round, or null
   let usedFacts = []; // facts already used this session, so repeats are avoided until the pool runs out
   let graceGranted = {}; // key -> true once this round has already used its one hedge-grace turn (see MAX_REP_TURNS check below)
@@ -1127,33 +1104,6 @@
   const bannerHost = document.getElementById('bannerHost');
   const micBtn = document.getElementById('micBtn');
   const voiceToggleBtn = document.getElementById('voiceToggleBtn');
-  const productBadge = document.getElementById('productBadge');
-  const productButtons = {
-    windows: document.getElementById('productBtnWindows'),
-    gutters: document.getElementById('productBtnGutters'),
-    roofing: document.getElementById('productBtnRoofing')
-  };
-  Object.keys(productButtons).forEach(pid=>{
-    productButtons[pid].innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+PRODUCTS[pid].icon+'</svg><span>'+PRODUCTS[pid].label+'</span>';
-    productButtons[pid].addEventListener('click', ()=>{
-      selectedProduct = (selectedProduct === pid) ? null : pid;
-      applyProductTheme();
-    });
-  });
-  function applyProductTheme(){
-    document.documentElement.setAttribute('data-product', selectedProduct || 'default');
-    Object.keys(productButtons).forEach(pid=>{
-      productButtons[pid].classList.toggle('active', selectedProduct === pid);
-    });
-    if(selectedProduct){
-      productBadge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+PRODUCTS[selectedProduct].icon+'</svg><span>Selling: '+PRODUCTS[selectedProduct].label+'</span>';
-      productBadge.classList.add('shown');
-    } else {
-      productBadge.classList.remove('shown');
-    }
-  }
-  applyProductTheme();
-
   function stopDictationIfListening(){
     clearTimeout(silenceTimer);
     if(dictation && listening){
@@ -1670,9 +1620,8 @@
   // an objection from the home screen (including re-clicking one you already played), not just
   // the explicit Reset button, so leaving and coming back never silently resumes an old chat.
   function pickPlantedFact(){
-    if(!selectedProduct) return null;
     if(Math.random() >= 0.65) return null; // random, not guaranteed every round -- keeps it unpredictable like a real homeowner
-    const pool = PRODUCTS[selectedProduct].facts;
+    const pool = ALL_FACTS; // no more per-product gate -- draws from windows, gutters, and roofing details alike
     let available = pool.filter(f => !usedFacts.includes(f));
     if(available.length === 0){ usedFacts = []; available = pool; } // cycled through them all -- start over
     const chosen = available[Math.floor(Math.random() * available.length)];
@@ -1870,16 +1819,21 @@
     if(hardMode[key]){
       rules.push('HARD MODE: you are noticeably more skeptical, firmer, and slower to soften than your usual self -- make the rep work much harder for every inch of progress, and do not give in to a line that would have worked easily before. Still move to SOFTENING or RESOLVED if they truly earn it -- hard mode means harder to win, not impossible.');
     }
-    if(selectedProduct){
-      const prod = PRODUCTS[selectedProduct];
-      rules.push('Background fact about your own house, true and consistent for this entire conversation: ' + prod.scopingFact + ' If the rep asks a quantity or sizing question related to this project (how many, how big, how old, how much), answer consistently with this fact, in your own words -- do not invent a different number.');
+    {
+      // Per Martin, 2026-12-16: there is no more pre-selected "selling X" category -- a real
+      // homeowner's house just has windows, gutters, AND a roof, all at once, and she should field
+      // whichever one the rep actually brings up rather than being locked into one. All three
+      // products' background facts are always in play together; only the one specific planted
+      // detail below (if any) is still randomized per round.
+      const allScopingFacts = Object.keys(PRODUCTS).map(pid => PRODUCTS[pid].scopingFact).join(' ');
+      rules.push('Background facts about your own house, true and consistent for this entire conversation: ' + allScopingFacts + ' If the rep asks a quantity or sizing question about your windows, your gutters, or your roof (how many, how big, how old, how much), answer consistently with whichever fact above actually applies, in your own words -- do not invent a different number. You are not pre-committed to getting any one specific project done -- windows, gutters, and the roof are all just normal, real things about your house, so engage naturally with whichever one the rep actually asks about, and do not steer the conversation toward a different one yourself.');
       if(plantedFact[key] && repTurnsSoFar >= 2){
         // Only told to the model starting on the rep's 2nd reply -- it cannot introduce a detail
         // on the first reply that it was never given in the first place, which is a hard guarantee
         // the wording of this rule alone could not provide.
-        rules.push('You are also genuinely dealing with this specific, real detail about your own house that you have not mentioned yet: ' + plantedFact[key] + '. Work it into THIS reply naturally, in your own words, as a genuine aside or admission -- not a scripted-sounding announcement. This is your reply #' + repTurnsSoFar + ' this round, which is exactly the right point to bring it up. Check the conversation so far first -- if you can already see you mentioned it in an earlier reply this round, do not repeat it again, just stay consistent with it. Never invent a second, different concern beyond this one and the background fact above.');
+        rules.push('You are also genuinely dealing with this specific, real detail about your own house that you have not mentioned yet: ' + plantedFact[key] + '. Work it into THIS reply naturally, in your own words, as a genuine aside or admission -- not a scripted-sounding announcement. This is your reply #' + repTurnsSoFar + ' this round, which is exactly the right point to bring it up. Check the conversation so far first -- if you can already see you mentioned it in an earlier reply this round, do not repeat it again, just stay consistent with it. Never invent a second, different concern beyond this one and the background facts above.');
       }
-      rules.push('Either you or the rep may introduce a new, specific, relevant detail about the house or project beyond what is given above (a number, a measurement, a condition, a detail about the home) -- that is realistic improvisation, not a violation, and you should accept it and build on it in your own words. The only limit is internal consistency: a new detail must not directly contradict the background fact above, the specific detail you were given above (if any), or anything already said earlier in this same conversation by either of you. If the rep states something that does contradict an established fact, gently correct them in character rather than silently going along with it -- including a plain number mismatch: if the rep says a different window/gutter/roof count or measurement than the background fact above gives you, correct the number in your reply ("it\'s actually more like nine" / "closer to 180 feet, not 150") rather than adopting their wrong number or just not mentioning it. Re-read the rep\'s line specifically for any number or measurement before replying, and check it against the background fact above every single time -- a contradiction you silently let slide is exactly the failure this rule exists to prevent. Staying consistent with whatever has actually been established, no matter who introduced it, matters more than where it originally came from.');
+      rules.push('Either you or the rep may introduce a new, specific, relevant detail about the house or project beyond what is given above (a number, a measurement, a condition, a detail about the home) -- that is realistic improvisation, not a violation, and you should accept it and build on it in your own words. The only limit is internal consistency: a new detail must not directly contradict the background facts above, the specific detail you were given above (if any), or anything already said earlier in this same conversation by either of you. If the rep states something that does contradict an established fact, gently correct them in character rather than silently going along with it -- including a plain number mismatch: if the rep says a different window/gutter/roof count or measurement than the background facts above give you, correct the number in your reply ("it\'s actually more like nine" / "closer to 180 feet, not 150") rather than adopting their wrong number or just not mentioning it. Re-read the rep\'s line specifically for any number or measurement before replying, and check it against the background facts above every single time -- a contradiction you silently let slide is exactly the failure this rule exists to prevent. Staying consistent with whatever has actually been established, no matter who introduced it, matters more than where it originally came from.');
     }
 
     return sc.persona
@@ -1931,7 +1885,7 @@
     const brushOffNote = sc.quickBrushOff
       ? '\n\nThis particular objection is a reflexive brush-off, not a substantive concern -- canvassing is volume work, and a real canvasser does not craft a bespoke rebuttal to every small thing a brush-off homeowner says. Do NOT penalize the rep for failing to specifically address a minor stated reason or preference (like "a phone call is a hassle" or "I do not have time for that today") -- a quick, confident, direct, repeated attempt at the actual goal (name, phone number, a scheduled company visit) is exactly the trained behavior here and should be credited as good technique, even if it shifts the ask between turns instead of perfectly answering what the homeowner just said.'
       : '';
-    const productNote = (selectedProduct && plantedFact[key])
+    const productNote = plantedFact[key]
       ? '\n\nThe homeowner was dealing with a real, specific project detail this round that was not in the rep\'s original brief: ' + plantedFact[key] + '. Give real credit if the rep noticed, acknowledged, or referenced that detail in their own reply, and extra credit if they then asked a sharper, more specific follow-up question because of it (instead of ignoring it and sticking to generic lines). If the rep never engaged with it at all even though the homeowner clearly brought it up, that is a real, specific miss worth naming in WHAT TO FIX, quoting the homeowner\'s line that introduced it.'
       : '';
     return 'You are an experienced door-to-door canvassing trainer scoring a practice roleplay. The rep\'s job at the door is NOT to close a sale -- it is: ' + sc.resolutionGoal + brushOffNote + productNote + '\n\nThis transcript comes from speech-to-text, so true audible stutters or "um"/"ah" sounds are usually filtered out by the recognizer before they ever become text -- you cannot hear the rep\'s actual voice. Judge filler words and repetition ONLY from what is literally written below, using the automatic counts already pulled out for you. Never claim to detect a vocal quality that cannot be present in text.\n\nAutomatic text scan of the rep\'s own lines this round:\n- Strong filler words (um, uh, erm, hm): ' + a.strongCount + (a.strongList.length? ' -- ' + a.strongList.join(', ') : '') + '\n- Soft filler/hedge phrases (like, you know, I mean, kind of, sort of): ' + a.softCount + (a.softList.length? ' -- ' + a.softList.join(', ') : '') + '\n- Repeated-word patterns (e.g. "the the", "I I"): ' + a.repeatCount + (a.repeatList.length? ' -- ' + a.repeatList.join(', ') : '') + '\n\nThe rep was practicing this door objection: "' + sc.name + '" (opening brush-off: "' + sc.objectionLine + '").\n\nOutcome of this round: ' + outcomeText(key) + '\n\nFull transcript:\n' + convo + '\n\nScore this round RED, YELLOW, or GREEN using all of: how clean the delivery was (the filler/repetition counts above), how confident and direct the rep\'s language was versus hedging ("I think", "maybe", "probably", "I guess"), and how persuasive and complete the rebuttal actually was at addressing this specific objection and moving toward the real goal.\n\nSpecifically recognize sales tie-down language -- phrases like "...right?", "fair enough?", "does that work for you?", "wouldn\'t you agree?", "make sense?" used to lock in a yes -- as a mark of trained, confident closing technique. Credit it as a strength. Never describe a tie-down as pushy, presumptuous, or "speaking for" the other person -- that is exactly what a tie-down is supposed to do, and using one well is a point in the rep\'s favor, not a flaw. The one real nuance from experienced in-home sales trainers: a tie-down lands best once after the actual concern has been addressed, and several stacked back-to-back without addressing anything real can come across as cornering someone -- only mention that if the transcript actually shows that stacked pattern, never as a generic caveat tacked onto a single well-placed tie-down.\n\nRespond in exactly this structure, plain text, no markdown symbols:\nOVERALL: <one word, exactly one of RED, YELLOW, or GREEN>\nFILLER WORDS: <one short sentence on what the text shows, referencing the counts above>\nREPETITION: <one short sentence on what the text shows>\nCONFIDENCE AND DELIVERY: <one short sentence on hedging vs. directness in the rep\'s own words, crediting any tie-downs or assumptive closing language as a strength, not a flaw>\nWHAT WORKED: one or two concrete things, quoting the rep\'s own words\nWHAT TO FIX: one or two concrete misses, quoting the rep\'s own words\nKEY MOMENT: quote the single rep line, word for word, that mattered most to how this round actually turned out. On a win, that is the exact line that caused the shift to softening or fully winning. On a loss or a stall, that is the exact line where the homeowner started slipping away, or the exact point where a real opening was missed and not taken. In one sentence, explain why that specific moment was the turning point, tied to the actual technique at play (a tie-down, a vague ask versus a specific day/time, folding under pressure, repeating a line that already failed, and so on).\n\nDo not include a suggested or rewritten line for the rep anywhere, including in KEY MOMENT -- identify the moment and explain why it mattered, never what should have been said instead. Be direct and specific. Give genuine credit where earned, and be plainly honest where it isn\'t.';
