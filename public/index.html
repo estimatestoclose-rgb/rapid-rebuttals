@@ -400,7 +400,15 @@
       resolutionGoal:"the homeowner agrees to a free, no-obligation estimate at a specific day/time, understanding clearly that doing so does not commit them to buying or financing anything yet."
     }
   };
-  const ORDER = ["cant_afford_it","already_got_quote","no_time","spouse_not_home","price_at_door","leave_your_card","never_heard_of_you","seen_you_around","not_interested"];
+  // Per Martin, 2026-12-15: each TTS "voice" bucket is one fixed homeowner identity (same name,
+  // same gender, same look every time -- see VOICE_PROFILE below), and the original order here
+  // put two "rounded" (Linda) objections back-to-back right at the start (cant_afford_it then
+  // already_got_quote), so a user going straight down the suggested order talked to the exact
+  // same homeowner twice in a row. Re-ordered so voice buckets strictly alternate (rounded,
+  // airy, glassy, repeating) and even the wrap-around from the last entry back to the first is
+  // a different voice -- nobody ever gets the same homeowner twice in a row, no matter where
+  // they start or how many times they cycle through. cant_afford_it stays first per Martin.
+  const ORDER = ["cant_afford_it","no_time","spouse_not_home","already_got_quote","leave_your_card","never_heard_of_you","price_at_door","seen_you_around","not_interested"];
 
   // Optional "what are you selling today" mode. Picking one of these recolors the app and gives
   // the homeowner a consistent, plausible set of facts about this specific house/project for that
