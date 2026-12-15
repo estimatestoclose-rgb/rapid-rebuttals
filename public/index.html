@@ -727,6 +727,15 @@
   // with a reference to seeing/inspecting the work in person, it's the allowed contingency, not a real
   // non-commitment, and should not block the win.
   const JOB_CONTINGENCY_RE = /\b(see|look at|inspect)\b[^.!?]{0,30}\b(myself|in person|first)\b|\buntil i see\b|\bsee it (myself|in person|first)\b|\bsee what('s| is| he| she| they)\b|\bsee (the roof|the work|it) (myself|in person)\b/i;
+  // Found live 2026-12-16: the rep's own closing line offered a routine day-of confirmation call
+  // ("we'll give you a call to confirm it's a good time"), and she naturally mirrored that back --
+  // "Thursday at 10:00 could work, but I'd like to confirm it when you call." CURRENT_LINE_HEDGE_RE
+  // saw "could work" next to a real day/time and downgraded the win, but a routine confirmation call
+  // is ordinary, standard scheduling procedure (exactly like the spouse/in-person carve-outs already
+  // allowed elsewhere) -- it does not mean the day/time itself is unset, only that a normal courtesy
+  // call will follow. Without this carve-out the rep has to add a throwaway extra line before the
+  // round can close even though the day/time (and her phone number) were already fully locked in.
+  const CALLBACK_CONFIRM_RE = /\bconfirm(?:ing)?\s+(it|that|things?)?\s*when you call\b|\bconfirm\s+(it|that)?\s*(on|during|at)\s+(the|your)\s+call\b|\b(you'?ll|we'?ll)\s+call\s+to\s+confirm\b|\bcall(?:ing)?\s+to\s+confirm\b/i;
   // The homeowner handing the scheduling question back to the REP -- "what time would work for you?",
   // "what evening are you thinking?" -- instead of answering it herself. A real homeowner still being
   // sold to does not volunteer to run the appointment logistics for the canvasser. Deliberately narrow:
@@ -2850,7 +2859,9 @@
         // A hedge word ("I guess," "maybe," "could work") attached to the day/time in THIS exact line
         // means she hasn't really committed yet, even though a time is technically in the sentence --
         // don't let that seal the round. The rep needs one more confident, assumptive confirmation first.
-        else if(CURRENT_LINE_HEDGE_RE.test(parsed.line) && DAYTIME_MENTION_RE.test(parsed.line)){
+        // Exception: a routine day-of confirmation call (CALLBACK_CONFIRM_RE) is ordinary scheduling
+        // procedure, not real uncertainty about the day/time itself -- see comment at that regex.
+        else if(CURRENT_LINE_HEDGE_RE.test(parsed.line) && DAYTIME_MENTION_RE.test(parsed.line) && !CALLBACK_CONFIRM_RE.test(parsed.line)){
           scenarioStatus[key] = 'holding';
           hedgeDowngradedThisTurn = true;
         }
