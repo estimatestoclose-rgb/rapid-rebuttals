@@ -777,7 +777,13 @@
   // STALL_DEFER_RE family above, it just comes from the scheduling side instead of the follow-up side.
   // Catches it even when a day/time word also appears elsewhere in the same line (e.g. "Thursday,
   // just stop by whenever you're around") -- the vague half still means nothing was actually locked.
-  const VAGUE_ANYTIME_RE = /\bwhenever (you'?re|you are) around\b|\bwhenever works?\b|\bwhenever (you )?(can|want|get a chance|have time|is good|'?s good)\b|\bany\s?time (works|is fine|at all|works for (you|me))\b|\b(stop|swing|come) by\s+any\s?time\b|\b(stop|swing|come) by\s+whenever\b|\bwhenever(?:'s| is) (good|convenient|fine)\b|\bsend\s+(someone|somebody|anybody|a\s+(guy|rep|crew|tech))\s+(by|over|out)\b(?![^.!?]{0,25}\b((mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|this (morning|afternoon|evening|weekend)|next week|\d{1,2}(:\d{2})?\s*(am|pm)|o'?clock)\b)/i;
+  // Found live 2026-12-16: "whatever day or time is easiest on your end is fine by me" slipped through
+  // completely -- this regex only ever covered the "whenever"/"anytime" family, never "whatever day/time",
+  // which is the exact same non-commitment just phrased with a different word. Added a dedicated
+  // "whatever day/time ... easiest/best/works/fine" clause plus "whatever"-mirrors of the existing
+  // "whenever works" / "whenever's good" clauses, so the same vague hand-wave can't dodge detection
+  // just by swapping "whenever" for "whatever".
+  const VAGUE_ANYTIME_RE = /\bwhenever (you'?re|you are) around\b|\bwhenever works?\b|\bwhenever (you )?(can|want|get a chance|have time|is good|'?s good)\b|\bany\s?time (works|is fine|at all|works for (you|me))\b|\b(stop|swing|come) by\s+any\s?time\b|\b(stop|swing|come) by\s+whenever\b|\bwhenever(?:'s| is) (good|convenient|fine)\b|\bwhatever (day|time)(?: or (?:day|time))?\b[^.!?]{0,40}\b(easiest|best|convenient|good|fine|works)\b|\bwhatever works?\b|\bwhatever(?:'s| is) (good|convenient|fine)\b|\bsend\s+(someone|somebody|anybody|a\s+(guy|rep|crew|tech))\s+(by|over|out)\b(?![^.!?]{0,25}\b((mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow|this (morning|afternoon|evening|weekend)|next week|\d{1,2}(:\d{2})?\s*(am|pm)|o'?clock)\b)/i;
   // Narrow, cheap gate for the Bug-D semantic non-answer check below: only when the rep's own line
   // actually contains some form of concrete, checkable proof is it worth paying for an extra model
   // call to judge whether the reply engaged with it.
