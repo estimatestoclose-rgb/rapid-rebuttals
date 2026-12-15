@@ -3023,6 +3023,24 @@
       // Tracked narrowly (hedgeDowngradedThisTurn) so it only covers this one specific downgrade
       // reason, not a bounce, non-commit, stall-defer, or missing-evidence case -- those are not "one
       // tie-down away," they're real problems the rep still has to solve.
+      // Per Martin, explicit, 2026-12-16 -- direct from 20 years running doors: she offered "tomorrow
+      // evening" (a day, no exact hour), and the rep just said "yes no problem" -- the correct response
+      // was another question ("okay, what time?") to actually pin the hour down, not a bare, passive
+      // acknowledgment. A real homeowner handing the rep an opening like that, and getting nothing back
+      // but limp agreement, has no real commitment -- nobody ever locked an actual time, and in real
+      // life that conversation is over right there, not "still open, try again next turn." This is
+      // distinct from the holding-downgrades below, which all give the round another shot -- per
+      // Martin, this specific failure (handed the exact opening to close and didn't take it) fails the
+      // round outright, same as any other door-closed ending. Scoped narrowly to the CURRENT exchange
+      // only (this rep line plus the reply it produced) rather than the whole transcript, since an
+      // earlier exact time that got rejected (as it was here -- "today at 5:00" turned down in favor of
+      // "tomorrow evening") is no longer the real offer on the table and must not count as if it were.
+      if((scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved') && parsed.line){
+        const exactTimeLockedThisExchange = CLOCK_TIME_RE.test(text) || CLOCK_TIME_RE.test(parsed.line);
+        if(!exactTimeLockedThisExchange && !isRealDirectQuestion(text)){
+          scenarioStatus[key] = 'closed';
+        }
+      }
       let hedgeDowngradedThisTurn = false;
       if(scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved'){
         const priorHomeownerDeclared = transcripts[key].filter(function(m){ return m.speaker==='homeowner'; }).slice(0,-1).some(function(m){ return declarativeDaytime(m.text); });
