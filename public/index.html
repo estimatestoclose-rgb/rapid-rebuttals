@@ -876,7 +876,14 @@
   // expecting you to give up that fast") and then drifted into questioning the rep's identity -- both direct
   // violations of existing rules. Widened the gap tolerance to absorb filler ("I guess I'll just, um,"),
   // added "let you go" and a few more real-world capitulation phrasings so this is caught in code again.
-  const CAPITULATION_VERB_RE = "(?:leave(?!\\s+(?:my|your|a|the)\\s*(?:card|number|info|information))|take off|head out|get going|move on|let you (?:be|go)|get out of (?:your|his|her) hair|be on my way)";
+  // Found live (self-caught before shipping): that widened gap introduced a false positive of its own --
+  // "sorry to bother you, I wanted to leave you my card" or "...leave this card with you" is a confident,
+  // active ask, not a capitulation, but the old negative lookahead only excluded the exact adjacent phrase
+  // "leave my/your/a/the card" -- it missed "leave YOU my card", "leave THIS card", and similar phrasing
+  // with a word in between. Replaced it with a short lookahead window that excludes "leave" whenever
+  // card/number/info/information shows up anywhere in the next ~18 characters, regardless of the words
+  // in between, so a rep actively leaving something behind is never mistaken for a rep giving up and leaving.
+  const CAPITULATION_VERB_RE = "(?:leave(?!\\b[\\s\\S]{0,18}\\b(?:card|number|info|information)\\b)|take off|head out|get going|move on|let you (?:be|go)|get out of (?:your|his|her) hair|be on my way)";
   const CAPITULATION_RE = new RegExp(
     "\\b(you'?re right|your right)\\b[\\s\\S]{0,40}\\bi\\b[\\s\\S]{0,25}\\b" + CAPITULATION_VERB_RE + "\\b" +
     "|\\bnever\\s*mind,?\\s*sorry (?:to|for) (?:bother|bothering) you\\b" +
