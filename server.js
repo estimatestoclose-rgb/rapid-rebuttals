@@ -561,29 +561,45 @@ async function callAnthropic(prompt, maxTokens, logTag) {
 
 // ---- No-login landing-page demo --------------------------------------------------------------
 // Added 2026-12-16 per the landing-page review ("show the product" was the #1 conversion gap).
-// Lets a visitor with no account play up to DEMO_MAX_TURNS lines of one fixed objection ("Not
-// Interested" -- the single most universal door-to-door brush-off) against the AI homeowner,
-// right on the landing page. Unlike /api/reply, this endpoint owns the persona and prompt itself
-// rather than trusting a client-supplied prompt string: it's reachable with no account at all, so
-// it must not become a free-form LLM proxy for anyone who finds the endpoint. The client only ever
-// sends the transcript so far and the rep's new line.
+// Lets a visitor with no account play up to DEMO_MAX_TURNS lines of one fixed objection against
+// the AI homeowner, right on the landing page. Unlike /api/reply, this endpoint owns the persona
+// and prompt itself rather than trusting a client-supplied prompt string: it's reachable with no
+// account at all, so it must not become a free-form LLM proxy for anyone who finds the endpoint.
+// The client only ever sends the transcript so far and the rep's new line.
+//
+// Changed 2026-12-16 per Martin (real phone use, "not interested" is arguably the hardest
+// objection to win, and we want first-time visitors to get the positive winning feeling, not get
+// stuck): swapped the demo objection from "Not Interested" to "Already Have a Quote" -- its
+// winning move (acknowledge the other quote, no arguing, offer a free no-pressure second look,
+// ask for a day/time) is close to instinctive even for a visitor who has never used the app,
+// unlike "not interested," which needs a specific local-hook technique to go anywhere. Persona and
+// win bar below are adapted straight from that objection's real entry in OBJECTIONS
+// (already_got_quote) in public/index.html, just trimmed for a 3-line demo.
+//
+// Also removed the old hard ban on ever resolving ("the realistic best case is softening, not a
+// yes") -- that made the demo structurally unwinnable no matter which objection it used or how
+// well the rep played it, which directly worked against the whole point of showing a first-time
+// visitor a real win. STATUS can now report RESOLVED, gated by the same genuinely-earned bar the
+// real objection uses (a specific day/time, asked for without arguing or pressuring), not a freebie.
 const DEMO_MAX_TURNS = 3;
 const DEMO_MAX_LINE_CHARS = 300;
 const DEMO_PERSONA = 'You are playing a homeowner who just opened the front door for a sales rep who knocked ' +
-  'unannounced. You are mildly annoyed at being interrupted but still polite -- never rude, never hostile, ' +
-  'even if the rep repeats themselves. Your opening attitude is "not interested," said as a reflexive brush-off, ' +
-  'not a slammed door. If the rep says something generic, pushy, or scripted-sounding, stay guarded and give a ' +
-  'brush-off in your own words. If the rep earns a little more of your attention with something specific, local, ' +
-  'or genuinely interesting, soften a notch and give them a bit more time -- but this is a short demo, so never ' +
-  'fully agree to anything (no appointment, no "yes, come in," no commitment) no matter how well the rep does; ' +
-  'the best you ever give is something like "okay, you\'ve got one more minute" or "huh, that\'s actually kind of ' +
-  'interesting, go on." Keep it realistic and brief: 1-2 sentences, like real doorstep dialogue, never a speech.';
+  'unannounced. You recently had another company out for an estimate on a similar home-improvement project. ' +
+  'You are not shopping for a debate on your doorstep, and you are not looking for a reason to shut this down ' +
+  'either -- you only get guarded if the rep actually argues with you, bad-mouths the other company, or ' +
+  'pressures you to decide or compare numbers right now, not just because they keep the conversation going. ' +
+  'You soften, and can even agree to a specific day and time for a free, no-pressure second look or backup ' +
+  'estimate, if the rep acknowledges you already have something lined up without arguing, frames the second ' +
+  'opinion as easy and no-obligation, and asks for a quick, specific day and time (or your name and phone ' +
+  'number) to set it up. Keep it realistic and brief: 1-2 sentences, like real doorstep dialogue, never a speech.';
 const DEMO_RULES = [
   'Never break character, never mention being an AI, a model, or a demo.',
   'Stay polite and human the whole time, even under repetition -- no insults, no slamming the door.',
-  'Do not fully convert or schedule anything in this conversation no matter what the rep says -- the realistic ' +
-    'best case is softening, not a yes.',
-  'Reply in exactly this format and nothing else:\nLINE: <your one spoken line, in character>\nSTATUS: HOLDING or SOFTENING'
+  'Only report RESOLVED if the rep has genuinely earned it: a specific day and time for a free second look or ' +
+    'backup estimate, asked for without arguing or bad-mouthing the other company, and without pressuring you ' +
+    'to decide anything today. A vague offer ("we could maybe swing by sometime"), a pushy or scripted-sounding ' +
+    'line, or an ask with no actual day/time attached does not earn it -- stay at HOLDING or SOFTENING instead.',
+  'Reply in exactly this format and nothing else:\nLINE: <your one spoken line, in character>\nSTATUS: HOLDING or SOFTENING or RESOLVED'
 ].join('\n\n');
 
 function buildDemoPrompt(transcriptLines) {
