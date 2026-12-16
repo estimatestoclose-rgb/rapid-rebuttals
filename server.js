@@ -930,6 +930,16 @@ async function serveStatic(req, res) {
     }
   }
 
+  // closing.html (the sales closing drill) gets the exact same gate as index.html -- it's a second
+  // product sharing this same backend/accounts system (Martin's call, 2026-12-16), not a separate
+  // site, so it's gated the same way: no session -> content-free login page instead.
+  if (urlPath === '/closing.html' && pool) {
+    const user = await getSessionUser(req);
+    if (!user) {
+      urlPath = '/login.html';
+    }
+  }
+
   // admin.html gets the same treatment, plus an is_admin check: no session -> login page; logged
   // in but not an admin -> a plain 403 (never silently fall back to login.html there, that would
   // look like a bug/loop to a logged-in non-admin who stumbles onto the URL).
