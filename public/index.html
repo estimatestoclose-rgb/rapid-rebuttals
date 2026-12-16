@@ -1001,7 +1001,13 @@
   // at/for/around -- never a spelled-out hour-plus-minutes compound. Added two new alternatives to
   // close that gap: an hour word directly followed by a minutes word (with an optional hyphen/space,
   // covering "five-thirty" and "five thirty" alike), and "half/quarter past/to/till <hour>."
-  const CLOCK_TIME_RE = /\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o'?clock\b|\bnoon\b|\bmidnight\b|\b(at|for|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(half|quarter)\s+(past|to|till|after)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+(oh[\s-])?(five|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|forty[\s-]five|fifty|fifty[\s-]five)\b/i;
+  // Found live 2026-12-16 (Martin, "nobody says am or pm"): "how's tomorrow at 6" never matched at
+  // all -- the digit-colon alt needs ":00", the digit alt needs "am"/"pm", and the preposition alt
+  // only covered SPELLED-OUT hour words ("at six"), never a bare digit ("at 6"). Real people say the
+  // bare hour constantly and skip am/pm when it's obvious from context, so added a digit sibling of
+  // the existing at/for/around-plus-spelled-hour alternative, with the same exclusions (so "for 6
+  // days," "around 6 dollars," "6 percent" still don't false-match).
+  const CLOCK_TIME_RE = /\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o'?clock\b|\bnoon\b|\bmidnight\b|\b(at|for|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(at|for|around)\s+\d{1,2}\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(half|quarter)\s+(past|to|till|after)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+(oh[\s-])?(five|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|forty[\s-]five|fifty|fifty[\s-]five)\b/i;
 
   // Returns an array of {amount, label} point events for one rep line, given which turn number
   // this is in the round (1 = the rep's very first reply to the objection).
