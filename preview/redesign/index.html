@@ -2229,6 +2229,7 @@
       renderBrief(); renderLog(); renderGradeAvailability(); renderHintAvailability(); renderNextAvailability(); renderHardModeRow(); renderComposer();
     }
     renderBanner(); renderVoiceUI();
+    saveSession();
   }
 
   function buildReplyPrompt(key){
@@ -3957,6 +3958,11 @@
     renderHardModeRow();
   });
   function doLogout(){
+    // Progress persists across reloads now (see loadSession/saveSession above) specifically for as
+    // long as the rep stays logged in -- logging out is the one moment that should actually clear
+    // it, both so the next person on a shared machine doesn't inherit someone else's score/history,
+    // and so this rep's own next login starts clean rather than silently resuming a stale session.
+    try{ localStorage.removeItem(SESSION_KEY); } catch(e){}
     fetch('/api/logout', { method:'POST', credentials:'same-origin' }).catch(()=>{}).then(()=>{
       window.location.href = '/login.html';
     });
@@ -4242,15 +4248,90 @@
     };
   }
 
-  // Every page load starts a brand-new session on purpose -- this tool gets used over and
-  // over by reps, so nothing (score, streak, completed badges, grades) should carry over
-  // from a previous visit. Clear out any old session a prior version of this file saved,
-  // so a rep who already has one in their browser doesn't see stale "Completed" badges
-  // or an incorrect all-cleared celebration on their next visit.
+  // Per Martin, 2026-12-16: now that grading/behavior is well into fine-tuning, losing score,
+  // streak, completed badges, and in-progress chats on every page reload was doing more harm
+  // than good -- turned persistence back on. Progress now survives reloads and navigations for
+  // as long as the rep stays logged in, and is only ever cleared on an explicit logout (see
+  // doLogout below), never just by closing a tab or refreshing. Saved as one JSON blob tagged
+  // with a schema version, so a future change to what gets saved is detected and the stale blob
+  // is discarded wholesale instead of partially restoring into variables it was never shaped for.
   const SESSION_KEY = 'rapidRebuttalsSession';
-  try{ localStorage.removeItem(SESSION_KEY); } catch(e){}
+  const SESSION_SCHEMA_VERSION = 1;
+
+  function saveSession(){
+    try{
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
+        v: SESSION_SCHEMA_VERSION,
+        transcripts, startedAt, scenarioStatus, moodScore, repTurnCount, ended, grades, completed,
+        score, streak, bestStreak, hardMode, allClearedCelebrated, plantedFact, plantedFactWillHappen,
+        usedFacts, graceGranted, localCredAwarded, urgencyAwarded, staleTurnCount, roundLogId,
+        roundLogSentOutcome, openerMode, awaitingOpener, scheduleYesRoll, houseScopingFacts,
+        sequentialMode, current, screen
+      }));
+    } catch(e){ /* storage full/unavailable -- progress just won't persist; never break the app over it */ }
+  }
+
+  // Overlays saved per-objection data onto the already-initialized defaults (see the ORDER.forEach
+  // init above) key by key, rather than replacing the whole dict -- so an objection added to this
+  // file AFTER a rep's saved session was written still has its normal default entry instead of
+  // being missing and crashing the first thing that reads transcripts[thatKey].length.
+  function mergeKeyed(target, source){
+    if(source && typeof source === 'object'){
+      Object.keys(source).forEach(function(k){ target[k] = source[k]; });
+    }
+    return target;
+  }
+
+  function loadSession(){
+    let snap;
+    try{
+      const raw = localStorage.getItem(SESSION_KEY);
+      if(!raw) return;
+      snap = JSON.parse(raw);
+    } catch(e){ snap = null; }
+    if(!snap || snap.v !== SESSION_SCHEMA_VERSION){
+      try{ localStorage.removeItem(SESSION_KEY); } catch(e){}
+      return;
+    }
+    try{
+      mergeKeyed(transcripts, snap.transcripts);
+      mergeKeyed(startedAt, snap.startedAt);
+      mergeKeyed(scenarioStatus, snap.scenarioStatus);
+      mergeKeyed(moodScore, snap.moodScore);
+      mergeKeyed(repTurnCount, snap.repTurnCount);
+      mergeKeyed(ended, snap.ended);
+      mergeKeyed(grades, snap.grades);
+      mergeKeyed(completed, snap.completed);
+      mergeKeyed(hardMode, snap.hardMode);
+      mergeKeyed(plantedFact, snap.plantedFact);
+      mergeKeyed(plantedFactWillHappen, snap.plantedFactWillHappen);
+      mergeKeyed(graceGranted, snap.graceGranted);
+      mergeKeyed(localCredAwarded, snap.localCredAwarded);
+      mergeKeyed(urgencyAwarded, snap.urgencyAwarded);
+      mergeKeyed(staleTurnCount, snap.staleTurnCount);
+      mergeKeyed(roundLogId, snap.roundLogId);
+      mergeKeyed(roundLogSentOutcome, snap.roundLogSentOutcome);
+      mergeKeyed(awaitingOpener, snap.awaitingOpener);
+      mergeKeyed(scheduleYesRoll, snap.scheduleYesRoll);
+      mergeKeyed(houseScopingFacts, snap.houseScopingFacts);
+      if(Array.isArray(snap.usedFacts)) usedFacts = snap.usedFacts;
+      if(typeof snap.score === 'number') score = snap.score;
+      if(typeof snap.streak === 'number') streak = snap.streak;
+      if(typeof snap.bestStreak === 'number') bestStreak = snap.bestStreak;
+      if(typeof snap.allClearedCelebrated === 'boolean') allClearedCelebrated = snap.allClearedCelebrated;
+      if(typeof snap.openerMode === 'boolean') openerMode = snap.openerMode;
+      if(typeof snap.sequentialMode === 'boolean') sequentialMode = snap.sequentialMode;
+      if(typeof snap.current === 'string' && OBJECTIONS[snap.current]) current = snap.current;
+      if(snap.screen === 'home' || snap.screen === 'drill') screen = snap.screen;
+    } catch(e){
+      // Any single bad field shouldn't take down the rest of a restore already in flight -- whatever
+      // merged before the failure stays applied, which is still strictly better than wiping progress
+      // over one corrupt field.
+    }
+  }
 
   function boot(){
+    loadSession();
     if(current){ ensureStarted(current); }
     renderAll();
 
