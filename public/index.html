@@ -467,6 +467,22 @@
   // they start or how many times they cycle through. cant_afford_it stays first per Martin.
   const ORDER = ["cant_afford_it","no_time","spouse_not_home","already_got_quote","leave_your_card","never_heard_of_you","price_at_door","seen_you_around","not_interested"];
 
+  // Per Martin, 2026-12-16 ("i just do not want the new sales drill we are building on the site
+  // before we built it ... right now anyone can log in and see it"): a mechanism to build new
+  // objections (e.g. the call-center / expanded in-home objection packs under discussion) directly
+  // on the live site without exposing half-finished content to every logged-in user the moment it's
+  // added to OBJECTIONS. Mark a new objection devOnly:true while it's being built; it then only
+  // shows up in the grid, in sequential-mode progression, and in "what's next" logic for an account
+  // with isAdmin true. Flip devOnly to false (or just delete the field) once it's ready for everyone
+  // -- that single-line change is the whole "go live" switch. isAdmin itself is fetched once at
+  // boot from /api/me (see checkEmailVerification) and defaults to false until that resolves, so a
+  // brief instant before the fetch returns, even an admin sees the grid without dev-only cards; that
+  // self-corrects the moment the fetch resolves and re-renders.
+  let isAdmin = false;
+  function visibleOrder(){
+    return ORDER.filter(function(k){ return !OBJECTIONS[k].devOnly || isAdmin; });
+  }
+
   // Optional "what are you selling today" mode. Picking one of these recolors the app and gives
   // the homeowner a consistent, plausible set of facts about this specific house/project for that
   // trade -- a baseline scoping fact (so "how many windows do you have" gets a real, consistent
@@ -1475,18 +1491,21 @@
   }
 
   function nextIncompleteKey(){
-    for(const k of ORDER){ if(!completed[k]) return k; }
+    for(const k of visibleOrder()){ if(!completed[k]) return k; }
     return null;
   }
 
-  // Walks forward through ORDER starting right after fromKey, wrapping around once --
-  // so jumping to any objection out of order just makes progression continue from there,
-  // instead of snapping back to whichever one happens to be earliest in the list.
+  // Walks forward through the account's own visible order starting right after fromKey, wrapping
+  // around once -- so jumping to any objection out of order just makes progression continue from
+  // there, instead of snapping back to whichever one happens to be earliest in the list. Uses
+  // visibleOrder(), not the raw ORDER, so a devOnly objection never gets cycled into for an account
+  // that can't even see its card (see visibleOrder() above).
   function nextIncompleteKeyFrom(fromKey){
-    const idx = ORDER.indexOf(fromKey);
+    const order = visibleOrder();
+    const idx = order.indexOf(fromKey);
     if(idx === -1) return nextIncompleteKey();
-    for(let step = 1; step <= ORDER.length; step++){
-      const k = ORDER[(idx + step) % ORDER.length];
+    for(let step = 1; step <= order.length; step++){
+      const k = order[(idx + step) % order.length];
       if(!completed[k]) return k;
     }
     return null;
@@ -1494,17 +1513,18 @@
 
   function nextObjectionKey(){
     if(!current) return null;
-    const idx = ORDER.indexOf(current);
+    const order = visibleOrder();
+    const idx = order.indexOf(current);
     if(idx === -1) return null;
     if(sequentialMode){
       const incomplete = nextIncompleteKeyFrom(current);
       // Once every objection is completed there is no "next incomplete" one left --
-      // fall back to plain cycling through ORDER so the Next button (and auto-advance)
+      // fall back to plain cycling through the visible order so the Next button (and auto-advance)
       // keep working for replays instead of silently vanishing after the set is cleared.
       if(incomplete) return incomplete;
-      return ORDER[(idx+1) % ORDER.length];
+      return order[(idx+1) % order.length];
     }
-    return ORDER[(idx+1) % ORDER.length];
+    return order[(idx+1) % order.length];
   }
 
   function clearAutoAdvance(){
@@ -1641,7 +1661,7 @@
       allClearedCelebrated = true;
       celebrateAllCleared();
     }
-    ORDER.forEach((key)=>{
+    visibleOrder().forEach((key)=>{
       const sc = OBJECTIONS[key];
       const isNext = sequentialMode && key === nextKey;
       const card = document.createElement('button');
@@ -4346,11 +4366,19 @@
   // progress. Fails silently (banner just stays hidden) rather than ever blocking boot() on it.
   function checkEmailVerification(){
     const verifyBanner = document.getElementById('verifyBanner');
-    if(!verifyBanner) return;
     fetch('/api/me', {credentials:'same-origin'}).then(function(res){
       return res.ok ? res.json() : null;
     }).then(function(data){
-      if(data && data.ok && data.emailVerified === false){ verifyBanner.hidden = false; }
+      if(!data || !data.ok) return;
+      if(verifyBanner && data.emailVerified === false){ verifyBanner.hidden = false; }
+      // Per Martin, 2026-12-16: devOnly objections (see visibleOrder() near ORDER above) should only
+      // ever show up for an admin account. isAdmin defaults to false until this fetch resolves, so
+      // boot()'s first renderAll() always renders without them -- re-render now that the real value
+      // is in, in case it flipped true and there's a devOnly card waiting to appear on the home grid.
+      if(data.isAdmin && !isAdmin){
+        isAdmin = true;
+        if(screen === 'home') renderHome();
+      }
     }).catch(function(){});
   }
 
