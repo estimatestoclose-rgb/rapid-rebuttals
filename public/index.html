@@ -3233,7 +3233,28 @@
       // "tomorrow evening") is no longer the real offer on the table and must not count as if it were.
       if((scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved') && parsed.line){
         const exactTimeLockedThisExchange = CLOCK_TIME_RE.test(text) || CLOCK_TIME_RE.test(parsed.line);
-        if(!exactTimeLockedThisExchange && !isRealDirectQuestion(text)){
+        // Found live (Martin, three separate objections, same verbatim goodbye line every time): this
+        // guard was built for a narrower case than it actually covers -- SHE volunteers a vague day on
+        // her own with the rep just limply agreeing, no real commitment from either side. But
+        // isRealDirectQuestion() deliberately returns false for ANY two-time-choice line (see its own
+        // comment -- that exclusion is correct for a different rule entirely), so a REP-initiated,
+        // textbook two-time-choice close ("does Wednesday evening or Saturday morning work better?")
+        // could never satisfy either escape condition here: no exact clock hour was named (a day-part
+        // isn't one), and the question itself was automatically disqualified from counting as "real."
+        // Every single time the model marked a round SOFTENING/RESOLVED off a two-time-choice close, this
+        // guard force-failed it anyway and papered over the model's own cooperative reply with a random
+        // canned goodbye line -- 100% of the time, not occasionally. That directly contradicts the
+        // leadGoal rule elsewhere in this same prompt, which explicitly counts "tomorrow afternoon" or
+        // "Thursday around six" as a real locked day/time, not just an exact hour, and it punishes the
+        // single most-taught, most-credited closing technique in the whole app (TWO_TIME_CHOICE_RE earns
+        // points specifically for this). Fix: when the REP's current line is itself a genuine two-time-
+        // choice offer, that already is the real, specific, assumptive exchange this guard exists to
+        // require -- her picking one of the two rep-named options is a legitimate accept, not an invented
+        // or limp-agreement one, so it should never be force-failed here. This does not touch the
+        // original narrow case at all: if SHE is the one who volunteers a vague day/time with no
+        // two-time-choice from the rep, this stays exactly as strict as before.
+        const repOfferedTwoTimeChoice = TWO_TIME_CHOICE_RE.test(text);
+        if(!exactTimeLockedThisExchange && !repOfferedTwoTimeChoice && !isRealDirectQuestion(text)){
           scenarioStatus[key] = 'closed';
           // Found live (Martin): this guard overrides the round to a forced loss AFTER the model's
           // reply already got pushed into the transcript -- and the model wrote that reply thinking
