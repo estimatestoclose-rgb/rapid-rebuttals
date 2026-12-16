@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Sales Closing Drill -- Rapid Rebuttals</title>
+<meta name="description" content="Practice the in-home close -- one visit, one decision.">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230b1830' d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26Z'%3E%3C/path%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#eef3fa; --surface:#ffffff; --border:#dbe6f2; --fg:#16233a; --fg-muted:#64758c;
+    --accent:#2f6fed; --accent-fg:#ffffff; --danger:#e23d1f;
+    --hero-1:#0b1830; --hero-2:#1c4fc0; --hero-accent:#5b9bff; --hero-fg-muted:#aec3ea;
+    --holding:#e23d1f; --softening:#c98a12; --resolved:#1e7a3d;
+    color-scheme: light;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+  .gutter{padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px))}
+  .camo-strip{height:4px;flex:0 0 auto;background-color:var(--border)}
+
+  header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2));position:relative;overflow:hidden}
+  .header-inner{padding-block:18px 16px;max-width:560px;margin:0 auto;position:relative}
+  .top-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .hero-title{margin:0;font-size:1.3rem;line-height:1.3;color:#fff;text-transform:uppercase;font-family:"Oswald",sans-serif;font-weight:700;letter-spacing:.02em}
+  .hero-title .accent{color:var(--hero-accent)}
+  .hero-tagline{margin-top:8px;font-size:0.7rem;letter-spacing:.08em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  .nav-link{background:transparent;border:none;color:var(--hero-fg-muted);font-size:0.72rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0;white-space:nowrap}
+  .nav-row{display:flex;gap:14px;margin-top:10px;flex-wrap:wrap}
+
+  main{flex:1;width:100%;max-width:560px;margin:0 auto;padding:22px 16px 110px;display:flex;flex-direction:column}
+
+  .intro-note{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;font-size:0.84rem;line-height:1.5;color:var(--fg-muted);margin-bottom:18px}
+  .intro-note b{color:var(--fg)}
+
+  .persona-grid{display:flex;flex-direction:column;gap:14px}
+  .persona-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;cursor:pointer;text-align:left;font-family:inherit}
+  .persona-card:hover{border-color:var(--accent)}
+  .persona-name{font-family:"Oswald",sans-serif;font-weight:700;font-size:1.1rem;color:var(--fg);margin:0 0 6px}
+  .persona-quote{font-style:italic;color:var(--fg-muted);font-size:0.9rem;margin:0 0 8px;line-height:1.4}
+  .persona-brief{font-size:0.82rem;color:var(--fg-muted);line-height:1.45;margin:0}
+
+  .drill-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .back-link{display:inline-flex;align-items:center;gap:6px;background:transparent;border:none;color:var(--accent);font-weight:700;font-size:0.84rem;cursor:pointer;padding:0;font-family:"Barlow",sans-serif}
+  .back-link svg{width:16px;height:16px}
+  .status-pill{display:inline-flex;align-items:center;gap:6px;font-size:0.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:5px 12px;border-radius:999px;background:var(--bg);border:1px solid var(--border);color:var(--fg-muted)}
+  .status-pill.holding{color:var(--holding);border-color:var(--holding)}
+  .status-pill.softening{color:var(--softening);border-color:var(--softening)}
+  .status-pill.resolved{color:var(--resolved);border-color:var(--resolved)}
+  .status-dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+
+  .persona-label{font-family:"Oswald",sans-serif;font-weight:700;color:var(--fg);font-size:0.95rem;margin-bottom:12px}
+
+  .log{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+  .bubble{max-width:85%;padding:10px 14px;border-radius:14px;font-size:0.9rem;line-height:1.45}
+  .bubble.homeowner{align-self:flex-start;background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:4px}
+  .bubble.rep{align-self:flex-end;background:var(--accent);color:var(--accent-fg);border-bottom-right-radius:4px}
+  .bubble-label{display:block;font-size:0.65rem;text-transform:uppercase;letter-spacing:.06em;opacity:0.65;margin-bottom:3px}
+
+  .thinking{align-self:flex-start;font-size:0.8rem;color:var(--fg-muted);padding:6px 4px}
+
+  .wrap-card{border-radius:16px;padding:18px;margin-top:4px;margin-bottom:16px}
+  .wrap-card.resolved{background:#eaf7ee;border:1px solid #c3e8cf}
+  .wrap-card.softening{background:#fdf3e3;border:1px solid #f0d8a8}
+  .wrap-card.holding, .wrap-card.closed{background:#fdecea;border:1px solid #f6c6bf}
+  .wrap-title{font-family:"Oswald",sans-serif;font-weight:700;font-size:1.05rem;margin:0 0 6px}
+  .wrap-card.resolved .wrap-title{color:#1e7a3d}
+  .wrap-card.softening .wrap-title{color:#9c6a0c}
+  .wrap-card.holding .wrap-title, .wrap-card.closed .wrap-title{color:var(--danger)}
+  .wrap-body{font-size:0.86rem;line-height:1.5;color:var(--fg)}
+
+  .action-row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+  .action-btn{background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:11px 18px;font-weight:700;font-size:0.84rem;cursor:pointer;font-family:"Barlow",sans-serif}
+  .action-btn.secondary{background:var(--surface);color:var(--fg);border:1px solid var(--border)}
+  .action-btn:disabled{opacity:0.55;cursor:default}
+
+  .coach-panel{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:16px}
+  .coach-panel h3{font-family:"Oswald",sans-serif;font-size:0.95rem;margin:0 0 10px;color:var(--fg)}
+  .coach-body{font-size:0.86rem;line-height:1.55;color:var(--fg);white-space:pre-wrap}
+
+  footer{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);padding:10px max(16px, env(safe-area-inset-left,0px)) max(10px, env(safe-area-inset-bottom,0px))}
+  .composer-inner{max-width:560px;margin:0 auto;display:flex;gap:8px;align-items:flex-end}
+  .input-wrap{flex:1;min-width:0;border:1px solid var(--border);background:var(--bg);border-radius:18px;padding:8px 14px}
+  textarea{width:100%;resize:none;border:none;background:transparent;color:var(--fg);font-size:0.92rem;font-family:inherit;max-height:110px;min-height:24px}
+  textarea:focus{outline:none}
+  .send-btn{flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:0 20px;height:42px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
+  .send-btn:disabled{opacity:0.45;cursor:default}
+
+  .error-box{background:#fdecea;border:1px solid #f6c6bf;color:var(--danger);font-size:0.82rem;border-radius:10px;padding:10px 12px;margin-bottom:12px;line-height:1.4}
+</style>
+</head>
+<body>
+<header class="gutter">
+  <div class="header-inner">
+    <div class="top-row">
+      <div>
+        <h1 class="hero-title">The Sales<br><span class="accent">Closing Drill</span></h1>
+        <div class="hero-tagline">Practice the in-home close. One visit. One decision.</div>
+      </div>
+    </div>
+    <div class="nav-row">
+      <a class="nav-link" href="/">&larr; Canvassing Objection Drill</a>
+      <button class="nav-link" id="logoutBtn" type="button">Log out</button>
+    </div>
+  </div>
+</header>
+<div class="camo-strip"></div>
+
+<main class="gutter">
+  <div id="homeScreen">
+    <div class="intro-note">This is an early version -- two stalls to start, built from <b>real field technique</b>. Grades and coaching will get sharper the more you (and Martin) use it and flag what feels off, the same way the canvassing drill did.</div>
+    <div class="persona-grid" id="personaGrid"></div>
+  </div>
+
+  <div id="drillScreen" hidden>
+    <div class="drill-head">
+      <button class="back-link" id="backBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Home
+      </button>
+      <span class="status-pill" id="statusPill"><span class="status-dot"></span><span id="statusPillText">Holding</span></span>
+    </div>
+    <div class="persona-label" id="personaLabel"></div>
+    <div class="error-box" id="errorBox" hidden></div>
+    <div class="log" id="log"></div>
+    <div id="wrapHost"></div>
+    <div id="coachHost"></div>
+  </div>
+</main>
+
+<footer id="composer" hidden>
+  <div class="composer-inner">
+    <div class="input-wrap">
+      <textarea id="input" rows="1" placeholder="Type what you'd say..."></textarea>
+    </div>
+    <button class="send-btn" id="sendBtn" type="button">Send</button>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // ===== Persona config =====
+  // NOTE for Martin / future edits: the pricing-objection ("Donna") technique below is written in
+  // deliberately generic terms -- anchor the number with social proof, then isolate upfront vs.
+  // monthly -- per the liability flag in storm-tight-real-world-sales-scripts-bam-iso.md. Nothing
+  // from that manual (the "BAM"/"ISO" names, the before/after double-question structure, any
+  // company attribution) is reproduced here until the legal question in that doc is resolved.
+  const PERSONAS = {
+    walt_compare: {
+      key: "walt_compare",
+      name: "Walt",
+      stallLabel: "“I need a few more quotes.”",
+      objectionLine: "I appreciate everything you've shown me today, but I think we need to get a couple more quotes before we decide on anything.",
+      brief: "A reasonable-sounding stall that's hard to argue with. The fix isn't asking what other quotes he has, and it isn't pushing him to commit anyway -- it's showing him why waiting and shopping further won't actually make this an easier or better decision.",
+      technique: "There's no fix here through gathering more information -- it's a reframe. The decision doesn't get easier with more quotes; he'd just be comparing more of the same while the project sits. The real move is directly and respectfully addressing why more shopping won't improve his decision, while NEVER asking how many other quotes he has or who else he's talking to -- that question always backfires: if he has none, it proves he isn't serious yet; if he does, he won't disclose anything real because he's treating it as leverage.",
+      resolutionGoal: "Walt agrees to move forward and sign today -- not \"let me think it over,\" not \"I'll call you once I've compared the others,\" not a scheduled follow-up call. The sale is decided in this conversation or it isn't.",
+      persona: "You are Walt, a homeowner near the end of an in-home sales presentation. You've been engaged and polite throughout -- you like what you've seen -- but now that it's decision time your instinct is to protect yourself by not deciding today: \"let me get a couple more quotes first.\" This is not a brush-off and not personal; it's a habit of caution on any big purchase. You are calm, articulate, and reasonable-sounding, never rude, even when you repeat yourself.\n\nYou only soften off this stall when the rep directly and respectfully addresses why MORE quotes or MORE time wouldn't actually make this decision any easier or better for you -- not by pressuring you, not by asking you to just trust them, and never by asking how many other quotes you have or who else you're getting quotes from. If the rep asks you anything like that, deflect plainly and calmly (\"I'd rather not get into who else I've talked to -- that's not really the point\") and do NOT soften; that question is a sign they're trying to out-negotiate a competitor, not actually help you decide, and should read as a small step backward.\n\nYou also do not soften just because the rep asks you to commit, pushes urgency without explaining it, or simply repeats that this is a great deal. Generic urgency (\"today only,\" \"prices go up tomorrow\") with no real reason tied to YOUR decision-making is not persuasive and should not move you past HOLDING -- but urgency explained in terms of what shopping further would actually cost you in time, hassle, or a worse decision (not just a pricing deadline) is real, legitimate technique and should move you toward SOFTENING.\n\nYou move to RESOLVED only when the rep has made a real case for why waiting won't make this decision better AND you actually agree, out loud, to move forward today. A vague \"okay, I'll think about what you said\" is not RESOLVED -- still SOFTENING at best. Never agree to a future phone call as your way of deciding -- \"let me think it over and call you\" is the exact stall this exercise exists to overcome, not a resolution to it, no matter how good the rep's point was; if the rep proposes that, politely decline to let it end there.\n\nStay polite and even-keeled throughout. If the rep gets pushy, repeats the exact same pitch nearly verbatim after it already didn't land, or pressures you personally rather than making their case, calmly end the conversation (STATUS: CLOSED) rather than arguing -- you disengage, you don't escalate. Speak only in first person as Walt."
+    },
+    donna_budget: {
+      key: "donna_budget",
+      name: "Donna",
+      stallLabel: "“That's more than we expected.”",
+      objectionLine: "Honestly, that's quite a bit more than we were expecting to spend. We need to think about it.",
+      brief: "A real budget concern, not a brush-off. The fix is a two-part sequence -- anchor the number, then isolate what's actually driving the hesitation -- never just insisting it's affordable, and never dropping the price unprompted.",
+      technique: "A standard, documented pricing conversation in two parts, not one vague reassurance. First, get her to actually name a number -- what she was hoping this would cost -- and anchor that number up with ordinary social proof (\"most people in a similar spot end up a bit above that\"), rather than arguing the number or repeating the price. Second, isolate what's really driving the hesitation: the total/upfront investment, or the size of the monthly payment. Once you know which one it is, work that specific lever -- reframe a monthly number against something she's already spending elsewhere, or ask directly what upfront number would actually work. Never resolve this by simply dropping the price unprompted -- that doesn't address the real concern and makes a cautious homeowner more suspicious of the original number, not less.",
+      resolutionGoal: "Donna agrees to move forward today on a structure that actually addresses whichever lever (upfront vs. monthly) was really driving her hesitation -- not \"we need to think about it and we'll call you,\" not a vague \"let me talk to my husband about the money and get back to you.\"",
+      persona: "You are Donna, a homeowner at the pricing moment of an in-home sales presentation. You and your household genuinely want this project done -- you're not shopping around out of distrust -- but the number you were just shown is more than you expected, and your honest reaction is to want to pump the brakes: \"we need to think about it.\" You are never hostile or combative about this, even if the rep repeats themselves or pushes -- you calmly, politely hold your ground and restate your concern in slightly different words if you don't feel heard, the way a real, level-headed person does. You never snap, get sarcastic, or become confrontational, no matter how many times the rep comes back to the price.\n\nYou stay guarded (HOLDING) if the rep just insists the price is fair, repeats that it's a good deal, or tries to reassure you without actually engaging with the number itself. You also stay guarded -- and should sound a little MORE wary, not less -- if the rep responds to your hesitation by simply offering a lower price on their own, unprompted, with no real conversation about what you were expecting to pay or what's actually driving your hesitation; a sudden unprompted discount makes you wonder if the original number was padded, not reassured.\n\nYou move to SOFTENING when the rep asks you directly what you were hoping or expecting to invest, and you give a real, honest, roughly-rounded answer (never a suspiciously precise figure -- \"somewhere around X, maybe a bit under\" is realistic, an exact-to-the-dollar figure is not) -- and the rep responds by anchoring that number up with ordinary, generic social proof (\"a lot of people in a similar spot end up a bit above that once they've seen everything\") rather than arguing with your number or repeating the original price. You soften further, but do not yet fully resolve, if the rep then asks specifically whether it's the total/upfront cost or the monthly payment that's the real sticking point -- answer that honestly (pick whichever one is genuinely your bigger worry, and stay consistent with that choice for the rest of this conversation).\n\nYou move to RESOLVED only once the rep has worked whichever lever you named -- proposing a specific upfront number you could actually live with, or reframing the monthly payment in concrete, relatable terms -- AND you actually agree out loud to move forward today on that basis. A vague \"we'll think it over and let you know\" or \"let me talk to my husband and call you\" is not RESOLVED, no matter how good the rep's reasoning was -- gently hold your stall if the rep tries to end there instead of actually closing you.\n\nIf the rep is ever pushy, dismissive of your concern, or guilt-trips you about needing the work, stay guarded -- that never earns progress. If the rep is genuinely rude or pressures you past the point you're comfortable with, calmly end the conversation (STATUS: CLOSED) rather than arguing -- you disengage, you don't escalate. Speak only in first person as Donna."
+    }
+  };
+
+  const MAX_REP_TURNS = 5;
+
+  // ===== State =====
+  let screen = 'home';
+  let currentKey = null;
+  const transcripts = {};     // key -> [{speaker:'homeowner'|'rep', text}]
+  const moodScore = {};       // key -> 1-5
+  const statusByKey = {};     // key -> 'holding'|'softening'|'resolved'|'closed'
+  const repTurnCount = {};    // key -> number
+  const roundLogId = {};      // key -> uuid
+  const roundEnded = {};      // key -> bool
+
+  // ===== DOM refs =====
+  const homeScreen = document.getElementById('homeScreen');
+  const drillScreen = document.getElementById('drillScreen');
+  const personaGrid = document.getElementById('personaGrid');
+  const personaLabel = document.getElementById('personaLabel');
+  const statusPill = document.getElementById('statusPill');
+  const statusPillText = document.getElementById('statusPillText');
+  const logEl = document.getElementById('log');
+  const wrapHost = document.getElementById('wrapHost');
+  const coachHost = document.getElementById('coachHost');
+  const errorBox = document.getElementById('errorBox');
+  const composer = document.getElementById('composer');
+  const inputEl = document.getElementById('input');
+  const sendBtn = document.getElementById('sendBtn');
+  const backBtn = document.getElementById('backBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
+
+  function esc(s){
+    return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function getDeviceId(){
+    try{
+      let id = localStorage.getItem('rr_closing_device_id');
+      if(!id){ id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())+Math.random()); localStorage.setItem('rr_closing_device_id', id); }
+      return id;
+    }catch(e){ return 'unknown'; }
+  }
+  function newRoundId(){
+    try{ if(crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){
+      const r = Math.random()*16|0, v = c === 'x' ? r : (r&0x3|0x8);
+      return v.toString(16);
+    });
+  }
+
+  // ===== Rendering =====
+  function renderHome(){
+    personaGrid.innerHTML = Object.keys(PERSONAS).map(function(k){
+      const p = PERSONAS[k];
+      return '<button class="persona-card" data-key="'+k+'" type="button">'
+        + '<div class="persona-name">'+esc(p.name)+'</div>'
+        + '<div class="persona-quote">&ldquo;'+esc(p.objectionLine)+'&rdquo;</div>'
+        + '<div class="persona-brief">'+esc(p.brief)+'</div>'
+        + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(personaGrid.querySelectorAll('.persona-card'), function(btn){
+      btn.addEventListener('click', function(){ startRound(btn.getAttribute('data-key')); });
+    });
+  }
+
+  function setStatusPill(status){
+    const map = { holding:'Holding', softening:'Softening', resolved:'Resolved!', closed:'Ended' };
+    statusPill.classList.remove('holding','softening','resolved');
+    statusPill.classList.add(status === 'resolved' ? 'resolved' : (status === 'softening' ? 'softening' : 'holding'));
+    statusPillText.textContent = map[status] || 'Holding';
+  }
+
+  function renderLog(key){
+    logEl.innerHTML = transcripts[key].map(function(m){
+      const cls = m.speaker === 'rep' ? 'rep' : 'homeowner';
+      const label = m.speaker === 'rep' ? 'You' : PERSONAS[key].name;
+      return '<div class="bubble '+cls+'"><span class="bubble-label">'+esc(label)+'</span>'+esc(m.text)+'</div>';
+    }).join('');
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function renderAll(){
+    homeScreen.hidden = screen !== 'home';
+    drillScreen.hidden = screen !== 'drill';
+    composer.hidden = screen !== 'drill' || !!roundEnded[currentKey];
+    if(screen === 'home'){ renderHome(); }
+    if(screen === 'drill' && currentKey){
+      personaLabel.textContent = PERSONAS[currentKey].name + ' — ' + PERSONAS[currentKey].stallLabel;
+      setStatusPill(statusByKey[currentKey] || 'holding');
+      renderLog(currentKey);
+    }
+  }
+
+  // ===== Round lifecycle =====
+  function startRound(key){
+    currentKey = key;
+    transcripts[key] = [{ speaker:'homeowner', text: PERSONAS[key].objectionLine }];
+    moodScore[key] = 3;
+    statusByKey[key] = 'holding';
+    repTurnCount[key] = 0;
+    roundLogId[key] = newRoundId();
+    roundEnded[key] = false;
+    wrapHost.innerHTML = '';
+    coachHost.innerHTML = '';
+    errorBox.hidden = true;
+    screen = 'drill';
+    renderAll();
+    inputEl.value = '';
+    inputEl.focus();
+  }
+
+  function goHome(){
+    screen = 'home';
+    currentKey = null;
+    renderAll();
+  }
+
+  // ===== Prompting =====
+  function buildTurnPrompt(key){
+    const p = PERSONAS[key];
+    const convo = transcripts[key].map(function(m){
+      return (m.speaker === 'rep' ? 'REP: ' : 'HOMEOWNER: ') + m.text;
+    }).join('\n');
+    const repTurnsSoFar = transcripts[key].filter(function(m){ return m.speaker === 'rep'; }).length;
+
+    const rules = [
+      'This is a one-call-close, in-home sales conversation that has already reached the pricing/decision stage -- not a canvassing or door conversation, and not a cold conversation. The only real goal is: ' + p.resolutionGoal + ' Showing real, genuine movement without fully reaching that goal is SOFTENING, not RESOLVED.',
+      'Field technique a trained closer would use for this exact stall: ' + p.technique,
+      'HARD RULE -- this is a one-call-close business: scheduling a future phone call, a follow-up visit, or any version of "let me think it over and get back to you" is never a resolution, no matter how reasonable the rep\'s case was up to that point. If the rep tries to end the conversation that way, that keeps you at HOLDING or SOFTENING at best -- never RESOLVED -- and you should gently resist letting it end there rather than agreeing to a future call.',
+      'Genuinely engaging with your real concern -- actually answering what you were asked, naming a real number when asked, or telling the rep which lever (upfront vs. monthly, or why more shopping wouldn\'t help) is really driving your hesitation -- is real, legitimate progress and should move you to SOFTENING even before the round is fully won. Never flatten real partial progress into "no movement at all."',
+      'You are also tracking your own mood on a 1-5 scale: 1 is genuinely warm/pleased, 2 is pleasant, 3 is flat/neutral, 4 is annoyed, 5 is done/shutting down. Your mood right before this reply is ' + (moodScore[key] || 3) + '. Move it by exactly 1 point this reply, clamped to 1-5: toward 1 when the rep stays composed, on-topic, and genuinely engages with your real concern; toward 5 only for an actual delivery failure (pushy, dismissive, repeating a line that already failed, guilt-tripping you). Report the new value as MOOD.',
+      'Stay in character and stay polite -- you never become combative, sarcastic, or confrontational, even under repetition; if you don\'t feel heard, restate your concern a bit more firmly in different words, the way a real, level-headed person does, never by snapping. Reserve STATUS: CLOSED strictly for an actual delivery failure on the rep\'s part (genuinely rude, pushy, or guilt-tripping, or giving up and agreeing with your objection) -- not for simply failing to resolve your concern yet. This is the rep\'s reply #' + repTurnsSoFar + ' this round.',
+      'Before finalizing this reply, compare it to your own immediately previous line in this conversation (the last HOMEOWNER line above, if any). Never repeat that same line again almost verbatim -- if your underlying concern truly isn\'t addressed yet, say so in clearly different words or from a different angle.',
+      'Speak naturally, in the moment, as a real person -- never narrate the conversation in the third person ("the rep just said..."), never open by repeating the rep\'s question back to them before answering it, and never use a scripted sales-trainer phrase like "I hear you" as a reflexive opener.'
+    ];
+
+    return p.persona
+      + '\n\nConversation so far:\n' + convo
+      + '\n\n' + rules.join('\n\n')
+      + '\n\nRespond in exactly this three-line format, nothing else, no markdown, no reasoning or explanation before or after it:\nLINE: <only the words the homeowner would say out loud, one to three sentences>\nSTATUS: <one word, exactly one of HOLDING, SOFTENING, RESOLVED, or CLOSED>\nMOOD: <a single digit from 1 to 5>';
+  }
+
+  function parseReply(raw){
+    raw = (raw || '').trim();
+    const m = raw.match(/LINE:\s*([\s\S]*?)\n\s*STATUS:\s*(HOLDING|SOFTENING|RESOLVED|CLOSED)\s*\n\s*MOOD:\s*([1-5])\s*$/i);
+    if(m){ return { line: m[1].trim(), status: m[2].toLowerCase(), mood: parseInt(m[3], 10) }; }
+    const m2 = raw.match(/LINE:\s*([\s\S]*?)\n\s*STATUS:\s*(HOLDING|SOFTENING|RESOLVED|CLOSED)\s*$/i);
+    if(m2){ return { line: m2[1].trim(), status: m2[2].toLowerCase(), mood: null }; }
+    return { line: raw.replace(/^[\s\S]*?\bLINE:\s*/i, '').trim() || '...', status: null, mood: null };
+  }
+
+  async function callReply(prompt, opts){
+    const body = { prompt };
+    if(opts && opts.maxTokens){ body.maxTokens = opts.maxTokens; }
+    const res = await fetch('/api/reply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if(!res.ok){
+      let detail = '';
+      try{ detail = (await res.json()).error || ''; }catch(e){}
+      throw new Error('Reply API error ' + res.status + (detail ? ': ' + detail : ''));
+    }
+    const data = await res.json();
+    return data.text || '';
+  }
+
+  // ===== Send / round-end =====
+  async function sendLine(){
+    const key = currentKey;
+    const text = inputEl.value.trim();
+    if(!text || roundEnded[key]) return;
+    errorBox.hidden = true;
+    transcripts[key].push({ speaker:'rep', text: text });
+    repTurnCount[key] = (repTurnCount[key] || 0) + 1;
+    inputEl.value = '';
+    renderLog(key);
+    sendBtn.disabled = true;
+    inputEl.disabled = true;
+    const thinkingEl = document.createElement('div');
+    thinkingEl.className = 'thinking';
+    thinkingEl.textContent = PERSONAS[key].name + ' is thinking...';
+    logEl.appendChild(thinkingEl);
+    logEl.scrollTop = logEl.scrollHeight;
+
+    try{
+      const prompt = buildTurnPrompt(key);
+      const raw = await callReply(prompt);
+      const parsed = parseReply(raw);
+      thinkingEl.remove();
+      transcripts[key].push({ speaker:'homeowner', text: parsed.line });
+      if(parsed.mood) moodScore[key] = parsed.mood;
+      if(parsed.status) statusByKey[key] = parsed.status;
+      renderLog(key);
+      setStatusPill(statusByKey[key]);
+
+      if(parsed.status === 'resolved' || parsed.status === 'closed'){
+        endRound(key, parsed.status);
+      } else if(repTurnCount[key] >= MAX_REP_TURNS){
+        endRound(key, statusByKey[key] === 'softening' ? 'softening' : 'holding', true);
+      } else {
+        sendBtn.disabled = false;
+        inputEl.disabled = false;
+        inputEl.focus();
+      }
+    }catch(err){
+      thinkingEl.remove();
+      errorBox.textContent = 'Could not reach the server: ' + (err && err.message ? err.message : 'unknown error') + '. Try again.';
+      errorBox.hidden = false;
+      sendBtn.disabled = false;
+      inputEl.disabled = false;
+    }
+  }
+
+  const WRAP_COPY = {
+    resolved: { title: 'You closed it!', body: 'Nice work -- you actually worked the real lever here and got a real commitment, not a vague "we\'ll think about it." Hit Get Coaching below for the specifics.' },
+    softening: { title: 'Real progress, not sealed yet.', body: 'You moved the conversation in the right direction, but the round ended before you actually locked in a decision today. Get Coaching below for exactly what was still missing.' },
+    holding: { title: 'Still holding.', body: 'The stall never really moved. Get Coaching below for a straight read on what to do differently.' },
+    closed: { title: 'Conversation ended.', body: 'This one ended early. Get Coaching below for a straight read on what happened.' }
+  };
+
+  function endRound(key, finalStatus, timedOut){
+    roundEnded[key] = true;
+    statusByKey[key] = finalStatus;
+    setStatusPill(finalStatus);
+    composer.hidden = true;
+    const copy = WRAP_COPY[finalStatus] || WRAP_COPY.holding;
+    wrapHost.innerHTML = '<div class="wrap-card ' + finalStatus + '">'
+      + '<div class="wrap-title">' + esc(copy.title) + '</div>'
+      + '<div class="wrap-body">' + esc(copy.body) + (timedOut ? ' (Round ended after ' + MAX_REP_TURNS + ' replies.)' : '') + '</div>'
+      + '</div>'
+      + '<div class="action-row">'
+      + '<button class="action-btn" id="coachBtn" type="button">Get coaching</button>'
+      + '<button class="action-btn secondary" id="tryAgainBtn" type="button">Try again</button>'
+      + '<button class="action-btn secondary" id="otherPersonaBtn" type="button">Choose another stall</button>'
+      + '</div>';
+    document.getElementById('coachBtn').addEventListener('click', function(){ getCoaching(key); });
+    document.getElementById('tryAgainBtn').addEventListener('click', function(){ startRound(key); });
+    document.getElementById('otherPersonaBtn').addEventListener('click', goHome);
+    logRound(key, finalStatus, null);
+  }
+
+  function buildCoachingPrompt(key, finalStatus){
+    const p = PERSONAS[key];
+    const convo = transcripts[key].map(function(m){
+      return (m.speaker === 'rep' ? 'REP: ' : (p.name.toUpperCase() + ': ')) + m.text;
+    }).join('\n');
+    const outcomeLine = finalStatus === 'resolved'
+      ? 'The rep reached the real goal: ' + p.resolutionGoal
+      : finalStatus === 'softening'
+        ? 'The rep showed real movement but the round ended before fully reaching the goal (' + p.resolutionGoal + ').'
+        : finalStatus === 'closed'
+          ? 'The conversation ended early before the rep reached the goal (' + p.resolutionGoal + ').'
+          : 'The rep did not move ' + p.name + ' off the original stall by the end of the round.';
+
+    return 'You are a direct, experienced in-home sales coach reviewing a practice roleplay. The rep just practiced the "' + p.stallLabel + '" stall against a homeowner persona named ' + p.name + '.\n\n'
+      + 'Transcript:\n' + convo + '\n\n'
+      + 'Outcome: ' + outcomeLine + '\n\n'
+      + 'The real field technique for this stall: ' + p.technique + '\n\n'
+      + 'Hard rules for your coaching: (1) This is a one-call-close business -- never recommend scheduling a follow-up call or waiting for the homeowner to decide later as a fix; that is always a failure mode to flag, never advice to give. (2) Never suggest the rep ask how many other quotes the homeowner has or who else they are comparing -- that is explicitly the wrong move for this stall, not a technique to recommend. (3) If the rep earned real or full progress (softening or resolved), open with genuine, specific praise naming exactly what they did right, by name, before anything else -- don\'t manufacture praise if they didn\'t earn it, but don\'t bury real praise either. (4) If the rep made no real progress (holding or closed), be direct and straightforward about what went wrong -- no sugar-coating, but not harsh either. (5) When relevant, name the underlying technique in plain, generic terms (anchoring a number with social proof, isolating upfront vs. monthly, reframing why more shopping won\'t help) -- never invent or imply a specific company or proprietary name for it.\n\n'
+      + 'Write 3-5 short paragraphs: what worked, what to improve, and one concrete line the rep could have said at the key moment. No headers, no bullet points, plain prose.';
+  }
+
+  async function getCoaching(key){
+    const btn = document.getElementById('coachBtn');
+    if(btn){ btn.disabled = true; btn.textContent = 'Coaching...'; }
+    try{
+      const text = await callReply(buildCoachingPrompt(key, statusByKey[key]), { maxTokens: 900 });
+      coachHost.innerHTML = '<div class="coach-panel"><h3>Coaching</h3><div class="coach-body"></div></div>';
+      coachHost.querySelector('.coach-body').textContent = text || '(No coaching text came back -- try again.)';
+      logRound(key, statusByKey[key], text);
+    }catch(err){
+      coachHost.innerHTML = '<div class="coach-panel"><h3>Coaching</h3><div class="coach-body">Could not reach the server for coaching: ' + esc(err && err.message ? err.message : 'unknown error') + '</div></div>';
+    }
+    if(btn){ btn.disabled = false; btn.textContent = 'Get coaching'; }
+  }
+
+  // Best-effort logging, reuses the same /api/log schema the canvassing drill writes to --
+  // never blocks or surfaces an error to the rep if it fails.
+  function logRound(key, finalStatus, coachingText){
+    const p = PERSONAS[key];
+    const transcriptText = transcripts[key].map(function(m){
+      return (m.speaker === 'rep' ? 'REP: ' : (p.name.toUpperCase() + ': ')) + m.text;
+    }).join('\n');
+    fetch('/api/log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        roundId: roundLogId[key],
+        deviceId: getDeviceId(),
+        objectionKey: key,
+        objectionName: p.name + ' -- ' + p.stallLabel,
+        voice: 'closing-drill',
+        outcome: finalStatus,
+        repTurns: repTurnCount[key] || 0,
+        transcript: transcriptText,
+        gradeColor: finalStatus === 'resolved' ? 'green' : (finalStatus === 'softening' ? 'yellow' : 'red'),
+        gradeText: coachingText || undefined,
+        appVersion: 'closing-v1'
+      })
+    }).catch(function(){ /* best-effort, ignore */ });
+  }
+
+  // ===== Wiring =====
+  sendBtn.addEventListener('click', sendLine);
+  inputEl.addEventListener('keydown', function(e){
+    if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendLine(); }
+  });
+  backBtn.addEventListener('click', goHome);
+  logoutBtn.addEventListener('click', function(){
+    fetch('/api/logout', { method:'POST' }).then(function(){ window.location.href = '/login.html'; }).catch(function(){ window.location.href = '/login.html'; });
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
