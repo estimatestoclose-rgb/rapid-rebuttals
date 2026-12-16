@@ -1009,6 +1009,17 @@
   // days," "around 6 dollars," "6 percent" still don't false-match).
   const CLOCK_TIME_RE = /\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o'?clock\b|\bnoon\b|\bmidnight\b|\b(at|for|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(at|for|around)\s+\d{1,2}\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(half|quarter)\s+(past|to|till|after)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]+(oh[\s-])?(five|ten|fifteen|twenty|twenty[\s-]five|thirty|forty|forty[\s-]five|fifty|fifty[\s-]five)\b/i;
 
+  // Found live 2026-12-16, inside spouse_not_home: the rep asked "when does he usually get home from
+  // work" -- a question this very objection's own rules explicitly invite her to answer with a time --
+  // and the clock-time guards below (both the mid-pass one and the final-pass backstop) stripped the
+  // clause anyway, because that exact clock phrasing hadn't already appeared earlier in the
+  // conversation. Those guards exist to stop her from INVENTING the VISIT's own time out of nowhere;
+  // they were never meant to block her from truthfully answering a direct question about when a THIRD
+  // PARTY -- her spouse -- is normally around, which is a completely different thing. This matches the
+  // rep's CURRENT line asking that exact kind of question, so both guards below skip themselves when it
+  // matches, regardless of which objection is active.
+  const THIRD_PARTY_SCHEDULE_QUESTION_RE = /\b(when|what time)\b[\s\S]{0,40}\b(he|she|husband|wife|spouse)\b[\s\S]{0,40}\b(get|gets|getting|come|comes|coming|home|back|around|available|free)\b|\b(he|she|husband|wife|spouse)\b[\s\S]{0,30}\b(usually|normally|typically)\b[\s\S]{0,20}\b(home|around|back|available|free)\b/i;
+
   // Returns an array of {amount, label} point events for one rep line, given which turn number
   // this is in the round (1 = the rep's very first reply to the objection).
   // A day/time mentioned only INSIDE a question ("what evening are you thinking?", "what do you want
@@ -1878,11 +1889,23 @@
   // Picks the actual detail only once it's about to be delivered (see buildReplyPrompt), so it can
   // be restricted to whichever bucket the conversation has actually landed in by then -- never
   // called before that point, and never re-called once a round already has a resolved fact.
-  function resolvePlantedFact(convoText){
+  // Found live 2026-12-16: asked specifically "what concerns you most about your roof?" on turn 2,
+  // the planted fact that came back was a gutters/leaves-clogging detail instead -- because gutters
+  // had been the FIRST bucket mentioned earlier in the round, and the old version drew blind from
+  // every bucket "in play" anywhere in the conversation so far, with no regard for what the rep's
+  // own current line was actually asking about. currentLineText is the rep's current line alone (not
+  // the whole conversation) -- if it names one of the three buckets specifically, that bucket's own
+  // facts are used, full stop; only when the current line is generic (or names none of the three) do
+  // we fall back to the broader "anything mentioned so far" pool, and only when nothing's been
+  // mentioned at all do we fall back further to the fully unbiased pool across all three.
+  function resolvePlantedFact(convoText, currentLineText){
+    const currentCategories = detectCategoriesInPlay(currentLineText || '');
     const inPlay = detectCategoriesInPlay(convoText);
-    const pool = inPlay.length
-      ? inPlay.reduce((acc, pid) => acc.concat(PRODUCTS[pid].facts), [])
-      : ALL_FACTS; // nothing tipped yet -- stay unbiased across all three, same as before
+    const pool = currentCategories.length
+      ? currentCategories.reduce((acc, pid) => acc.concat(PRODUCTS[pid].facts), [])
+      : (inPlay.length
+        ? inPlay.reduce((acc, pid) => acc.concat(PRODUCTS[pid].facts), [])
+        : ALL_FACTS); // nothing tipped yet -- stay unbiased across all three, same as before
     let available = pool.filter(f => !usedFacts.includes(f));
     if(available.length === 0){ available = pool; } // this bucket's cycled through -- repeat within it rather than resetting the other buckets' history too
     const chosen = available[Math.floor(Math.random() * available.length)];
@@ -2181,7 +2204,10 @@
         // conversation has actually landed in by now (see resolvePlantedFact) -- never chosen blind
         // back at round-start, before the rep had said anything.
         if(!plantedFact[key]){
-          plantedFact[key] = resolvePlantedFact(convo);
+          const currentRepLine = (transcripts[key].length && transcripts[key][transcripts[key].length-1].speaker==='rep')
+            ? transcripts[key][transcripts[key].length-1].text
+            : '';
+          plantedFact[key] = resolvePlantedFact(convo, currentRepLine);
         }
         rules.push('You are also genuinely dealing with this specific, real detail about your own house that you have not mentioned yet: ' + plantedFact[key] + '. Work it into THIS reply naturally, in your own words, as a genuine aside or admission -- not a scripted-sounding announcement. This is your reply #' + repTurnsSoFar + ' this round, which is exactly the right point to bring it up. Check the conversation so far first -- if you can already see you mentioned it in an earlier reply this round, do not repeat it again, just stay consistent with it. Never invent a second, different concern beyond this one and the background facts above.');
       }
@@ -2684,7 +2710,7 @@
       // clock time; that has to come from the rep (an offer she accepts) or already be in the
       // conversation. Only fires the first time an actual clock time appears anywhere in the round.
       const clockTimeAlreadyEstablished = transcripts[key].some(function(m){ return CLOCK_TIME_RE.test(m.text); });
-      if(!clockTimeAlreadyEstablished && parsed.line && CLOCK_TIME_RE.test(parsed.line) && !CLOCK_TIME_RE.test(text)){
+      if(!clockTimeAlreadyEstablished && parsed.line && CLOCK_TIME_RE.test(parsed.line) && !CLOCK_TIME_RE.test(text) && !THIRD_PARTY_SCHEDULE_QUESTION_RE.test(text)){
         const clockTimeCorrectivePrompt = buildReplyPrompt(key)
           + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") states a specific clock time, but neither you nor the rep has named an actual hour anywhere in this conversation yet -- the rep\'s current line ("' + text + '") didn\'t offer one either. Picking or countering with a DAY of your own is fine, but you must never be the one who comes up with the exact hour -- leave it general (a day, or a part of the day like morning/afternoon/evening is fine) and let the rep be the one who proposes or locks the specific time. Rewrite the reply with no specific clock time (no "9," "2pm," "noon," etc.) anywhere in it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
         try{
@@ -3315,7 +3341,7 @@
       // produced "Does nine o'clock on Thursday sound okay to you?" -- self-scheduling the exact hour,
       // which the rep then simply confirmed with "ok," and the round won outright on her own invented
       // time. Added as a seventh guard in this same final pass.
-      if(parsed.line && CLOCK_TIME_RE.test(parsed.line)){
+      if(parsed.line && CLOCK_TIME_RE.test(parsed.line) && !THIRD_PARTY_SCHEDULE_QUESTION_RE.test(text)){
         const clockTimeAlreadyEstablishedFinal = transcripts[key].some(function(m){ return CLOCK_TIME_RE.test(m.text); });
         if(!clockTimeAlreadyEstablishedFinal){
           const finalClockClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
