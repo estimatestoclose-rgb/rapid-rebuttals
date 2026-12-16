@@ -6,7 +6,7 @@
 <title>Rapid Rebuttals &ndash; Practice Real Sales Objections</title>
 <meta name="description" content="Rapid Rebuttals is a practice tool for door-to-door canvassers and in-home closers. Rehearse real objections against an AI homeowner, get graded, and build real reps before you're on a porch.">
 <link rel="canonical" href="https://rapidrebuttals.com/">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230b1830' d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26Z'%3E%3C/path%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b1830'/%3E%3Ctext x='12' y='17' font-family='Arial,Helvetica,sans-serif' font-weight='700' font-size='12' fill='%235b9bff' text-anchor='middle'%3ERR%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -30,7 +30,7 @@
 
   main{flex:1;display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px}
   .pitch{width:100%;max-width:380px;margin-bottom:22px;text-align:center}
-  .pitch h2{font-size:1.15rem;margin:0 0 8px;color:var(--fg);font-family:"Oswald","Space Grotesk",sans-serif;font-weight:600}
+  .pitch h1{font-size:1.15rem;margin:0 0 8px;color:var(--fg);font-family:"Oswald","Space Grotesk",sans-serif;font-weight:600}
   .pitch p{font-size:0.86rem;color:var(--fg-muted);line-height:1.5;margin:0 0 14px}
   .pitch ul{list-style:none;margin:0;padding:0;text-align:left;display:inline-block}
   .pitch li{font-size:0.84rem;color:var(--fg);line-height:1.6;padding-left:22px;position:relative}
@@ -53,13 +53,19 @@
   .error-box{background:#fdecea;border:1px solid #f6c6bf;color:var(--danger);font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
   .success-box{background:#eaf7ee;border:1px solid #c3e8cf;color:#1e7a3d;font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
   .hint{font-size:0.72rem;color:var(--fg-muted);margin-top:14px;line-height:1.4;text-align:center}
+  .hint button{background:none;border:none;color:var(--accent);font-size:inherit;font-family:inherit;font-weight:700;cursor:pointer;padding:0;text-decoration:underline}
   .forgot-link{background:none;border:none;color:var(--accent);font-size:0.76rem;font-family:"Barlow",sans-serif;cursor:pointer;padding:0;margin:-6px 0 14px;display:block;text-align:right;width:100%}
+  .field-hint{font-size:0.72rem;color:var(--fg-muted);margin-top:6px}
+  .cta-btn{width:100%;max-width:380px;background:var(--hero-2);color:#fff;border:none;border-radius:999px;padding:14px 0;font-weight:700;font-size:0.95rem;cursor:pointer;font-family:"Barlow",sans-serif;margin-bottom:22px;box-shadow:0 2px 10px rgba(28,79,192,0.3)}
+  .objection-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:14px}
+  .objection-chips span{background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:5px 12px;font-size:0.72rem;color:var(--fg-muted)}
+  .industries{font-size:0.78rem;color:var(--fg-muted);margin-top:10px;line-height:1.5}
 </style>
 </head>
 <body>
 <header class="gutter">
   <div class="header-inner">
-    <h1 class="hero-title">Rapid <span class="accent">Rebuttals</span></h1>
+    <div class="hero-title" role="heading" aria-level="2">Rapid <span class="accent">Rebuttals</span></div>
     <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
   </div>
 </header>
@@ -67,18 +73,25 @@
 
 <main class="gutter">
   <div class="pitch">
-    <h2>Practice objections. Walk in ready.</h2>
+    <h1>Practice objections. Walk in ready.</h1>
     <p>Rapid Rebuttals puts you in a live roleplay against an AI homeowner so you can rehearse real door-to-door and in-home objections before you're standing in front of one.</p>
     <ul>
       <li>Practice real objections against an AI that talks back</li>
       <li>Get graded live and see exactly where a conversation stalled</li>
       <li>Available any time &mdash; no partner or manager needed to drill with</li>
     </ul>
+    <div class="industries">Built for door-to-door and in-home sales teams &mdash; solar, pest control, roofing, security, and home services.</div>
+    <div class="objection-chips">
+      <span>"Can't afford it right now"</span>
+      <span>"Already have a quote"</span>
+      <span>"Not interested"</span>
+    </div>
   </div>
+  <button type="button" class="cta-btn" id="ctaStart">Start practicing free &rarr;</button>
   <div class="auth-card">
     <div class="tabs">
-      <button type="button" class="tab-btn active" id="tabLogin">Log in</button>
-      <button type="button" class="tab-btn" id="tabSignup">Sign up</button>
+      <button type="button" class="tab-btn" id="tabLogin">Log in</button>
+      <button type="button" class="tab-btn active" id="tabSignup">Sign up</button>
     </div>
 
     <div class="error-box" id="errorBox" hidden></div>
@@ -91,20 +104,21 @@
       </div>
       <div class="field" id="passwordField">
         <label for="passwordInput">Password</label>
-        <input type="password" id="passwordInput" name="password" autocomplete="current-password" required>
+        <input type="password" id="passwordInput" name="password" autocomplete="new-password" required>
+        <div class="field-hint" id="pwHint" hidden>At least 8 characters.</div>
       </div>
       <button type="button" class="forgot-link" id="forgotLink">Forgot password?</button>
-      <button type="submit" class="submit-btn" id="submitBtn">Log in</button>
+      <button type="submit" class="submit-btn" id="submitBtn">Create account</button>
     </form>
 
-    <div class="hint" id="modeHint">Need an account? Use the Sign up tab above -- passwords need at least 8 characters.</div>
+    <div class="hint" id="modeHint"><span id="modeHintText">Already have an account? </span><button type="button" id="hintSwitch">Log in</button></div>
   </div>
-  <div class="site-footer"><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Use</a></div>
+  <div class="site-footer"><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Use</a> &middot; <a href="mailto:support@rapidrebuttals.com">Contact</a></div>
 </main>
 
 <script>
 (function(){
-  var mode = 'login'; // 'login', 'signup', or 'forgot'
+  var mode = 'signup'; // 'login', 'signup', or 'forgot' -- default to signup: new visitors need the nudge, returning users know where to click
   var tabLogin = document.getElementById('tabLogin');
   var tabSignup = document.getElementById('tabSignup');
   var form = document.getElementById('authForm');
@@ -112,23 +126,30 @@
   var errorBox = document.getElementById('errorBox');
   var successBox = document.getElementById('successBox');
   var modeHint = document.getElementById('modeHint');
+  var modeHintText = document.getElementById('modeHintText');
+  var hintSwitch = document.getElementById('hintSwitch');
   var passwordInput = document.getElementById('passwordInput');
   var passwordField = document.getElementById('passwordField');
+  var pwHint = document.getElementById('pwHint');
   var forgotLink = document.getElementById('forgotLink');
+  var ctaStart = document.getElementById('ctaStart');
 
   function setMode(next){
     mode = next;
     errorBox.hidden = true;
     successBox.hidden = true;
     form.hidden = false;
+    modeHint.hidden = false;
     if (mode === 'forgot') {
       tabLogin.classList.remove('active');
       tabSignup.classList.remove('active');
       passwordField.hidden = true;
       passwordInput.required = false;
+      pwHint.hidden = true;
+      forgotLink.hidden = false;
       submitBtn.textContent = 'Send reset link';
       forgotLink.textContent = 'Back to log in';
-      modeHint.textContent = 'We\'ll email a reset link if that address has an account.';
+      modeHint.hidden = true;
       return;
     }
     tabLogin.classList.toggle('active', mode === 'login');
@@ -136,16 +157,29 @@
     passwordField.hidden = false;
     passwordInput.required = true;
     forgotLink.textContent = 'Forgot password?';
+    // "Forgot password?" makes no sense while creating a brand-new account -- only show it in login mode.
+    forgotLink.hidden = (mode === 'signup');
+    pwHint.hidden = (mode !== 'signup');
     submitBtn.textContent = mode === 'login' ? 'Log in' : 'Create account';
     passwordInput.setAttribute('autocomplete', mode === 'login' ? 'current-password' : 'new-password');
-    modeHint.textContent = mode === 'login'
-      ? 'Need an account? Use the Sign up tab above -- passwords need at least 8 characters.'
-      : 'Already have an account? Use the Log in tab above.';
+    if (mode === 'login') {
+      modeHintText.textContent = 'Need an account? ';
+      hintSwitch.textContent = 'Sign up';
+    } else {
+      modeHintText.textContent = 'Already have an account? ';
+      hintSwitch.textContent = 'Log in';
+    }
   }
 
   tabLogin.addEventListener('click', function(){ setMode('login'); });
   tabSignup.addEventListener('click', function(){ setMode('signup'); });
+  hintSwitch.addEventListener('click', function(){ setMode(mode === 'login' ? 'signup' : 'login'); });
   forgotLink.addEventListener('click', function(){ setMode(mode === 'forgot' ? 'login' : 'forgot'); });
+  ctaStart.addEventListener('click', function(){
+    setMode('signup');
+    document.getElementById('emailInput').focus();
+  });
+  setMode(mode);
 
   form.addEventListener('submit', function(e){
     e.preventDefault();
