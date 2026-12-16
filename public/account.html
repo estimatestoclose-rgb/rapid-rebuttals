@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Your Account &ndash; Rapid Rebuttals</title>
+<meta name="description" content="Manage your Rapid Rebuttals account.">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b1830'/%3E%3Ctext x='12' y='17' font-family='Arial,Helvetica,sans-serif' font-weight='700' font-size='12' fill='%235b9bff' text-anchor='middle'%3ERR%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#eef3fa; --surface:#ffffff; --border:#dbe6f2; --fg:#16233a; --fg-muted:#64758c;
+    --accent:#2f6fed; --accent-fg:#ffffff; --danger:#e23d1f;
+    --hero-1:#0b1830; --hero-2:#1c4fc0; --hero-accent:#5b9bff; --hero-fg-muted:#aec3ea;
+    color-scheme: light;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+  .gutter{padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px))}
+  .camo-strip{height:4px;flex:0 0 auto;background-color:var(--border)}
+  header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2));position:relative;overflow:hidden}
+  .header-inner{padding-block:22px 20px;max-width:420px;margin:0 auto;position:relative;z-index:1;text-align:center}
+  .hero-title{margin:0;font-size:1.3rem;line-height:1.3;color:#fff;text-transform:uppercase;font-family:"Oswald","Space Grotesk",sans-serif;font-weight:700;letter-spacing:.02em}
+  .hero-title .accent{color:var(--hero-accent)}
+  .hero-tagline{margin-top:10px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+
+  main{flex:1;display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px}
+  .back-link{font-size:0.8rem;color:var(--fg-muted);text-decoration:underline;margin-bottom:16px;display:block;width:100%;max-width:380px}
+  .auth-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:22px 20px;box-shadow:0 1px 2px rgba(22,35,58,0.04);margin-bottom:16px}
+  .card-title{margin:0 0 4px;font-size:1.05rem;font-family:"Oswald",sans-serif;font-weight:700;color:var(--fg)}
+  .card-sub{margin:0 0 16px;font-size:0.8rem;color:var(--fg-muted)}
+  .site-footer{margin-top:6px;font-size:0.72rem;color:var(--fg-muted);text-align:center}
+
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:0.76rem;font-weight:700;color:var(--fg-muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.02em}
+  .field input{width:100%;border:1.5px solid var(--border);border-radius:10px;padding:11px 12px;font-size:0.95rem;font-family:inherit;color:var(--fg);background:var(--surface)}
+  .field input:focus{outline:none;border-color:var(--accent)}
+  .field input:disabled{color:var(--fg-muted);background:var(--bg)}
+
+  .submit-btn{width:100%;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:13px 0;font-weight:700;font-size:0.9rem;cursor:pointer;font-family:"Barlow",sans-serif;margin-top:4px}
+  .submit-btn:disabled{opacity:0.6;cursor:default}
+  .link-btn{background:none;border:none;color:var(--accent);font-size:0.84rem;font-family:"Barlow",sans-serif;font-weight:700;cursor:pointer;padding:0;text-decoration:underline}
+  .link-btn:disabled{opacity:0.6;cursor:default;text-decoration:none}
+
+  .error-box{background:#fdecea;border:1px solid #f6c6bf;color:var(--danger);font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
+  .success-box{background:#eaf7ee;border:1px solid #c3e8cf;color:#1e7a3d;font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
+  .warn-box{background:#fff6e5;border:1px solid #f2dca3;color:#8a5a00;font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:12px;line-height:1.4;display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:space-between}
+  .verified-badge{display:inline-flex;align-items:center;gap:6px;background:#eaf7ee;border:1px solid #c3e8cf;color:#1e7a3d;font-size:0.78rem;font-weight:700;border-radius:999px;padding:6px 12px;margin-bottom:12px}
+</style>
+</head>
+<body>
+<header class="gutter">
+  <div class="header-inner">
+    <h1 class="hero-title">Rapid <span class="accent">Rebuttals</span></h1>
+    <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+  </div>
+</header>
+<div class="camo-strip"></div>
+
+<main class="gutter">
+  <a class="back-link" href="/">&larr; Back to Rapid Rebuttals</a>
+
+  <div id="loadingState" class="auth-card">Loading your account&hellip;</div>
+
+  <div id="accountContent" hidden>
+    <div class="auth-card">
+      <h2 class="card-title">Your account</h2>
+      <p class="card-sub" id="emailDisplay"></p>
+      <p class="card-sub" id="memberSinceDisplay"></p>
+
+      <div class="verified-badge" id="verifiedBadge" hidden>&#10003; Email verified</div>
+      <div class="warn-box" id="unverifiedBox" hidden>
+        <span>Your email isn&rsquo;t verified yet.</span>
+        <button type="button" class="link-btn" id="resendBtn">Resend verification email</button>
+      </div>
+      <div class="success-box" id="verifySuccessBox" hidden>Email verified. Thanks!</div>
+      <div class="error-box" id="verifyErrorBox" hidden>That verification link is invalid or has expired. Use &ldquo;Resend verification email&rdquo; above to get a new one.</div>
+      <div class="success-box" id="resendSuccessBox" hidden>Verification email sent &ndash; check your inbox.</div>
+    </div>
+
+    <div class="auth-card">
+      <h2 class="card-title">Change password</h2>
+      <div class="error-box" id="pwErrorBox" hidden></div>
+      <div class="success-box" id="pwSuccessBox" hidden></div>
+      <form id="pwForm">
+        <div class="field">
+          <label for="currentPasswordInput">Current password</label>
+          <input type="password" id="currentPasswordInput" name="currentPassword" autocomplete="current-password" required>
+        </div>
+        <div class="field">
+          <label for="newPasswordInput">New password</label>
+          <input type="password" id="newPasswordInput" name="newPassword" autocomplete="new-password" required>
+        </div>
+        <button type="submit" class="submit-btn" id="pwSubmitBtn">Update password</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="site-footer"><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Use</a> &middot; <a href="mailto:support@rapidrebuttals.com">Contact</a></div>
+</main>
+
+<script>
+(function(){
+  var loadingState = document.getElementById('loadingState');
+  var accountContent = document.getElementById('accountContent');
+  var emailDisplay = document.getElementById('emailDisplay');
+  var verifiedBadge = document.getElementById('verifiedBadge');
+  var unverifiedBox = document.getElementById('unverifiedBox');
+  var resendBtn = document.getElementById('resendBtn');
+  var resendSuccessBox = document.getElementById('resendSuccessBox');
+  var verifySuccessBox = document.getElementById('verifySuccessBox');
+  var verifyErrorBox = document.getElementById('verifyErrorBox');
+  var pwForm = document.getElementById('pwForm');
+  var pwSubmitBtn = document.getElementById('pwSubmitBtn');
+  var pwErrorBox = document.getElementById('pwErrorBox');
+  var pwSuccessBox = document.getElementById('pwSuccessBox');
+  var currentPasswordInput = document.getElementById('currentPasswordInput');
+  var newPasswordInput = document.getElementById('newPasswordInput');
+
+  // /api/verify-email redirects here with ?verify=success or ?verify=error after the rep clicks
+  // the link in their inbox -- show that result once, then drop it from the URL so a refresh
+  // doesn't keep re-showing a stale "verified!" banner.
+  var params = new URLSearchParams(window.location.search);
+  var verifyResult = params.get('verify');
+  if (verifyResult === 'success') { verifySuccessBox.hidden = false; }
+  if (verifyResult === 'error') { verifyErrorBox.hidden = false; }
+  if (verifyResult) {
+    window.history.replaceState({}, '', '/account.html');
+  }
+
+  function renderAccount(data){
+    emailDisplay.textContent = data.email;
+    if (data.createdAt) {
+      var d = new Date(data.createdAt);
+      if (!isNaN(d.getTime())) {
+        document.getElementById('memberSinceDisplay').textContent = 'Member since ' + d.toLocaleDateString(undefined, { year:'numeric', month:'long', day:'numeric' });
+      }
+    }
+    if (data.emailVerified) {
+      verifiedBadge.hidden = false;
+      unverifiedBox.hidden = true;
+    } else {
+      verifiedBadge.hidden = true;
+      unverifiedBox.hidden = false;
+    }
+    loadingState.hidden = true;
+    accountContent.hidden = false;
+  }
+
+  fetch('/api/me', { credentials: 'same-origin' }).then(function(res){
+    if (res.status === 401) {
+      window.location.href = '/login.html';
+      return null;
+    }
+    return res.json();
+  }).then(function(data){
+    if (data && data.ok) { renderAccount(data); }
+    else if (data) {
+      loadingState.textContent = (data && data.error) || 'Could not load your account.';
+    }
+  }).catch(function(){
+    loadingState.textContent = 'Could not reach the server. Check your connection and try again.';
+  });
+
+  resendBtn.addEventListener('click', function(){
+    resendBtn.disabled = true;
+    resendBtn.textContent = 'Sending...';
+    resendSuccessBox.hidden = true;
+    fetch('/api/resend-verification', { method: 'POST', credentials: 'same-origin' })
+      .then(function(res){ return res.json().then(function(data){ return { ok: res.ok, data: data }; }); })
+      .then(function(result){
+        if (result.ok) {
+          resendSuccessBox.hidden = false;
+        }
+      }).catch(function(){})
+      .then(function(){
+        resendBtn.disabled = false;
+        resendBtn.textContent = 'Resend verification email';
+      });
+  });
+
+  pwForm.addEventListener('submit', function(e){
+    e.preventDefault();
+    pwErrorBox.hidden = true;
+    pwSuccessBox.hidden = true;
+    var newPassword = newPasswordInput.value;
+    if (newPassword.length < 8) {
+      pwErrorBox.textContent = 'New password must be at least 8 characters.';
+      pwErrorBox.hidden = false;
+      return;
+    }
+    pwSubmitBtn.disabled = true;
+    pwSubmitBtn.textContent = 'Updating...';
+    fetch('/api/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ currentPassword: currentPasswordInput.value, newPassword: newPassword })
+    }).then(function(res){
+      return res.json().then(function(data){ return { ok: res.ok, data: data }; });
+    }).then(function(result){
+      if (!result.ok) {
+        pwErrorBox.textContent = (result.data && result.data.error) || 'Something went wrong. Please try again.';
+        pwErrorBox.hidden = false;
+        pwSubmitBtn.disabled = false;
+        pwSubmitBtn.textContent = 'Update password';
+        return;
+      }
+      // Changing the password kills every session on the account server-side (see
+      // handleChangePassword), this one included -- send the rep to log back in with it.
+      pwSuccessBox.textContent = 'Password updated. Redirecting to login...';
+      pwSuccessBox.hidden = false;
+      pwForm.hidden = true;
+      setTimeout(function(){ window.location.href = '/login.html'; }, 1500);
+    }).catch(function(){
+      pwErrorBox.textContent = 'Could not reach the server. Check your connection and try again.';
+      pwErrorBox.hidden = false;
+      pwSubmitBtn.disabled = false;
+      pwSubmitBtn.textContent = 'Update password';
+    });
+  });
+})();
+</script>
+</body>
+</html>

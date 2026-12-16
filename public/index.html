@@ -92,6 +92,8 @@
     .stats-row{justify-content:center}
   }
   .mode-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.82rem;color:var(--fg-muted)}
+  .verify-banner{background:#fff6e5;border:1px solid #f2dca3;color:#8a5a00;font-size:0.78rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
+  .verify-banner a{color:#8a5a00;font-weight:700;text-decoration:underline}
   .toggles-col{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
   .rapid-row{justify-content:space-between;gap:10px;background:none;border:none;padding:0;border-radius:0}
   .rapid-label{display:inline-flex;align-items:center;gap:6px;font-family:"Barlow",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.02em;text-transform:uppercase;color:var(--fg);white-space:nowrap}
@@ -269,6 +271,7 @@
       </div>
       <div class="hero-right-col">
         <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
+        <a class="logout-link-inline" href="/account.html">Account</a>
         <button class="logout-link-inline" id="logoutBtnHome" type="button">Log out</button>
       </div>
     </div>
@@ -283,7 +286,7 @@
     <button class="logout-link" id="logoutBtn" type="button">Log out</button>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
-      <span>Hard mode &mdash; tougher pushback, +50 bonus for a win.</span>
+      <span>Hard mode &mdash; tougher pushback, +250 bonus for a win.</span>
       <button class="mode-toggle" id="hardModeToggle" type="button"><span class="switch" id="hardModeSwitch"><span class="knob"></span></span></button>
     </div>
   </div>
@@ -292,6 +295,9 @@
 
 <main class="gutter">
   <div id="homeScreen">
+    <div class="verify-banner" id="verifyBanner" hidden>
+      Verify your email to secure your account. <a href="/account.html">Resend the link</a>
+    </div>
     <div class="control-panel">
       <div class="stats-row" id="statsRow"></div>
       <div class="control-divider"></div>
@@ -3955,7 +3961,11 @@
   hardModeToggle.addEventListener('click', ()=>{
     if(!current) return;
     hardMode[current] = !hardMode[current];
-    renderHardModeRow();
+    // Found live 2026-12-16: this only ever called renderHardModeRow() (just the switch's own visual
+    // toggle), never renderAll() -- harmless before progress persisted across reloads, but now that
+    // saveSession() runs at the end of renderAll() (see loadSession/saveSession above), skipping it
+    // meant a hard-mode choice silently didn't survive a reload while everything else did.
+    renderAll();
   });
   function doLogout(){
     // Progress persists across reloads now (see loadSession/saveSession above) specifically for as
@@ -4330,10 +4340,25 @@
     }
   }
 
+  // One-off, not part of the saveSession/loadSession game-progress state above -- just whether to
+  // show the small "verify your email" nudge on the home screen. Fetched once per page load rather
+  // than wired into renderAll()'s save/restore cycle, since it's account status, not practice
+  // progress. Fails silently (banner just stays hidden) rather than ever blocking boot() on it.
+  function checkEmailVerification(){
+    const verifyBanner = document.getElementById('verifyBanner');
+    if(!verifyBanner) return;
+    fetch('/api/me', {credentials:'same-origin'}).then(function(res){
+      return res.ok ? res.json() : null;
+    }).then(function(data){
+      if(data && data.ok && data.emailVerified === false){ verifyBanner.hidden = false; }
+    }).catch(function(){});
+  }
+
   function boot(){
     loadSession();
     if(current){ ensureStarted(current); }
     renderAll();
+    checkEmailVerification();
 
     sample = callSample;
     sampleState = 'ready';
