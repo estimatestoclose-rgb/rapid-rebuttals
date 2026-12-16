@@ -71,8 +71,44 @@ if (pool) {
     return pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false`);
   }).then(() => {
     console.log('[auth] users.is_admin column ready');
+    // Links practice logs to a real account instead of leaving them keyed only to an anonymous
+    // per-browser device_id -- added 2026-12-16 at Martin's request, groundwork for a future
+    // per-user report card (device_id alone can't tell two browsers/devices belong to the same
+    // person, or survive a cleared browser). Chained after users is confirmed to exist so the FK
+    // can never race a fresh database's table creation. ON DELETE SET NULL, not CASCADE: deleting
+    // an account should detach its practice history back to anonymous, never erase it.
+    return pool.query(`ALTER TABLE conversation_logs ADD COLUMN IF NOT EXISTS user_id INTEGER REFERENCES users(id) ON DELETE SET NULL`);
+  }).then(() => {
+    console.log('[log] conversation_logs.user_id column ready');
+    // Email verification, added 2026-12-16. The DEFAULT true on this first ALTER is deliberate and
+    // only matters the one time this column doesn't exist yet: Postgres backfills every existing row
+    // with whatever the column's default is at the moment it's added, so every account that signed up
+    // before this feature existed is grandfathered in as verified -- there's no verification link we
+    // could otherwise ever send them for an address they already proved by using it. IF NOT EXISTS
+    // makes this whole statement a no-op on every later boot once the column exists, so it can never
+    // re-stamp anyone. The second statement then flips the default to false for every signup from here
+    // on -- it reruns every boot, but setting the same default twice is harmless.
+    return pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT true`);
+  }).then(() => {
+    return pool.query(`ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT false`);
+  }).then(() => {
+    console.log('[auth] users.email_verified column ready');
   }).catch((err) => {
     console.error('[auth] failed to ensure users table exists:', err && err.stack ? err.stack : err);
+  });
+
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS email_verification_tokens (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ
+    )
+  `).then(() => {
+    console.log('[auth] email_verification_tokens table ready');
+  }).catch((err) => {
+    console.error('[auth] failed to ensure email_verification_tokens table exists:', err && err.stack ? err.stack : err);
   });
 
   pool.query(`
@@ -326,6 +362,46 @@ function resetEmailHtml(resetUrl) {
   return '<p>Someone (hopefully you) asked to reset the password on your Rapid Rebuttals account.</p>'
     + '<p><a href="' + resetUrl + '">Click here to set a new password</a>. This link works once and expires in 1 hour.</p>'
     + '<p>If you didn\'t request this, you can ignore this email -- your password hasn\'t been changed.</p>';
+}
+
+// ---- Email verification ----------------------------------------------------------------------
+// Same shape as the password-reset tokens above, deliberately -- a second, separate table rather
+// than reusing password_reset_tokens, since the two things being proven (this link works out of
+// possessing a 1-hour window / this email address can receive mail at all) are different and
+// mixing them would mean handleResetPassword and handleVerifyEmail each have to care about
+// WHICH kind of token they were handed. Longer TTL than the password reset (7 days, not 1 hour):
+// verifying an email is something people put off, not something they do in the next hour.
+const VERIFY_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+async function createEmailVerificationToken(userId) {
+  const token = generateSessionToken();
+  await pool.query(
+    `INSERT INTO email_verification_tokens (token, user_id, expires_at) VALUES ($1, $2, now() + interval '7 days')`,
+    [token, userId]
+  );
+  return token;
+}
+
+function verificationEmailHtml(verifyUrl) {
+  return '<p>Welcome to Rapid Rebuttals! Confirm this is your email address to finish setting up your account.</p>'
+    + '<p><a href="' + verifyUrl + '">Click here to verify your email</a>. This link works once and expires in 7 days.</p>'
+    + '<p>If you didn\'t sign up for Rapid Rebuttals, you can ignore this email.</p>';
+}
+
+// Best-effort: creates a token and sends the email, but never throws -- called right after signup
+// and from the resend endpoint, neither of which should ever fail just because Resend had a bad
+// moment. Logs failures server-side the same way the password-reset send does.
+async function sendVerificationEmail(req, userId, email) {
+  try {
+    const token = await createEmailVerificationToken(userId);
+    const verifyUrl = getBaseUrl(req) + '/api/verify-email?token=' + encodeURIComponent(token);
+    const result = await sendEmail(email, 'Verify your Rapid Rebuttals email', verificationEmailHtml(verifyUrl));
+    if (!result.ok) {
+      console.error('[auth] verification email failed to send to ' + email);
+    }
+  } catch (err) {
+    console.error('[auth] sendVerificationEmail failed:', err && err.stack ? err.stack : err);
+  }
 }
 
 const MIME_TYPES = {
@@ -645,30 +721,44 @@ async function handleLogQuery(req, res) {
         FROM conversation_logs GROUP BY objection_key, objection_name ORDER BY total DESC
       `);
       const devices = await pool.query(`SELECT count(DISTINCT device_id)::int AS n FROM conversation_logs`);
+      // Added 2026-12-16 alongside the user_id linkage above -- how much of what's being logged is
+      // actually tied to a real account yet, not just an anonymous device_id.
+      const users = await pool.query(`SELECT count(DISTINCT user_id)::int AS n FROM conversation_logs WHERE user_id IS NOT NULL`);
+      const linked = await pool.query(`SELECT count(*)::int AS n FROM conversation_logs WHERE user_id IS NOT NULL`);
       return sendJson(res, 200, {
         ok: true,
         totalsByOutcome: totals.rows,
         totalsByGrade: grades.rows,
         byObjection: byObjection.rows,
-        distinctDevices: devices.rows[0] ? devices.rows[0].n : 0
+        distinctDevices: devices.rows[0] ? devices.rows[0].n : 0,
+        distinctUsers: users.rows[0] ? users.rows[0].n : 0,
+        roundsLinkedToAUser: linked.rows[0] ? linked.rows[0].n : 0
       });
     }
 
     // Default: raw rows, most recent first, with simple optional filters -- capped hard at 500 per
-    // call so this can never be used to pull the whole table in one shot by accident.
+    // call so this can never be used to pull the whole table in one shot by accident. Always left-joins
+    // users so each row carries the account email when one is linked (see user_id above), without
+    // requiring a separate lookup -- null for rounds logged while signed out, or from before the link
+    // existed.
     const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 50));
     const outcome = url.searchParams.get('outcome');
     const objectionKey = url.searchParams.get('objectionKey');
     const gradeColor = url.searchParams.get('gradeColor');
+    const userEmail = url.searchParams.get('userEmail');
     const conditions = [];
     const params = [];
-    if (outcome) { params.push(outcome); conditions.push('outcome = $' + params.length); }
-    if (objectionKey) { params.push(objectionKey); conditions.push('objection_key = $' + params.length); }
-    if (gradeColor) { params.push(gradeColor); conditions.push('grade_color = $' + params.length); }
+    if (outcome) { params.push(outcome); conditions.push('cl.outcome = $' + params.length); }
+    if (objectionKey) { params.push(objectionKey); conditions.push('cl.objection_key = $' + params.length); }
+    if (gradeColor) { params.push(gradeColor); conditions.push('cl.grade_color = $' + params.length); }
+    if (userEmail) { params.push(userEmail.toLowerCase()); conditions.push('u.email = $' + params.length); }
     params.push(limit);
     const where = conditions.length ? ('WHERE ' + conditions.join(' AND ')) : '';
     const result = await pool.query(
-      `SELECT * FROM conversation_logs ${where} ORDER BY created_at DESC LIMIT $${params.length}`,
+      `SELECT cl.*, u.email AS user_email
+       FROM conversation_logs cl
+       LEFT JOIN users u ON u.id = cl.user_id
+       ${where} ORDER BY cl.created_at DESC LIMIT $${params.length}`,
       params
     );
     sendJson(res, 200, { ok: true, count: result.rows.length, rows: result.rows });
@@ -714,13 +804,23 @@ async function handleLog(req, res) {
   const gradeText = typeof parsed.gradeText === 'string' ? parsed.gradeText.slice(0, 20000) : null;
   const appVersion = typeof parsed.appVersion === 'string' ? parsed.appVersion.slice(0, 50) : null;
 
+  // Added 2026-12-16: every round is logged whether or not the rep happens to be logged in (the
+  // route itself has never required auth), so this can't assume a session exists -- sessionUser is
+  // simply null for a logged-out round, same as before this column existed. This is the one place
+  // a practice round's identity actually gets tied to a real account instead of only device_id.
+  const sessionUser = await getSessionUser(req);
+  const userId = sessionUser ? sessionUser.id : null;
+
   try {
     await pool.query(
       `INSERT INTO conversation_logs
-        (round_id, device_id, objection_key, objection_name, voice, outcome, rep_turns, transcript, grade_color, grade_text, app_version, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+        (round_id, device_id, user_id, objection_key, objection_name, voice, outcome, rep_turns, transcript, grade_color, grade_text, app_version, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
        ON CONFLICT (round_id) DO UPDATE SET
          device_id = EXCLUDED.device_id,
+         -- Once a round is attached to a real account, never let a later upsert for the same
+         -- round_id null it back out -- COALESCE keeps whichever user_id was captured first.
+         user_id = COALESCE(conversation_logs.user_id, EXCLUDED.user_id),
          objection_key = EXCLUDED.objection_key,
          objection_name = EXCLUDED.objection_name,
          voice = EXCLUDED.voice,
@@ -731,7 +831,7 @@ async function handleLog(req, res) {
          grade_text = COALESCE(EXCLUDED.grade_text, conversation_logs.grade_text),
          app_version = EXCLUDED.app_version,
          updated_at = now()`,
-      [roundId, deviceId, objectionKey, objectionName, voice, outcome, repTurns, transcript, gradeColor, gradeText, appVersion]
+      [roundId, deviceId, userId, objectionKey, objectionName, voice, outcome, repTurns, transcript, gradeColor, gradeText, appVersion]
     );
     sendJson(res, 200, { ok: true, stored: true });
   } catch (err) {
@@ -783,6 +883,10 @@ async function handleSignup(req, res) {
     );
     const token = await createSession(inserted.rows[0].id);
     res.setHeader('Set-Cookie', sessionCookieHeader(token, SESSION_TTL_SECONDS));
+    // Fire-and-forget: a slow or failed verification email must never hold up or fail the signup
+    // response itself -- the rep can already use the app (see the comment on users.email_verified
+    // above; nothing is gated on this yet), and can always ask to resend it from account.html.
+    sendVerificationEmail(req, inserted.rows[0].id, email).catch(() => {});
     sendJson(res, 200, { ok: true, email });
   } catch (err) {
     console.error('[auth] signup failed:', err && err.stack ? err.stack : err);
@@ -1013,6 +1117,126 @@ async function handleAdminSummary(req, res) {
   }
 }
 
+// ---- Account self-service (account.html) -----------------------------------------------------
+// GET /api/verify-email?token=... -- the link clicked from the email itself, so this is a plain
+// GET with no JSON body, and it redirects rather than returning JSON (nothing is ever waiting on
+// a fetch() response for this one). Always redirects somewhere sane even on failure -- a broken or
+// already-used link should land the rep back in the app with an honest status, never a raw error
+// page.
+async function handleVerifyEmail(req, res) {
+  const url = new URL(req.url, 'http://localhost');
+  const token = url.searchParams.get('token') || '';
+  function redirect(query) {
+    res.writeHead(302, { Location: '/account.html' + query });
+    res.end();
+  }
+  if (!pool || !token) return redirect('?verify=error');
+  try {
+    const result = await pool.query(
+      `SELECT user_id FROM email_verification_tokens WHERE token = $1 AND used_at IS NULL AND expires_at > now()`,
+      [token]
+    );
+    const row = result.rows[0];
+    if (!row) return redirect('?verify=error');
+    await pool.query('UPDATE users SET email_verified = true WHERE id = $1', [row.user_id]);
+    await pool.query('UPDATE email_verification_tokens SET used_at = now() WHERE token = $1', [token]);
+    redirect('?verify=success');
+  } catch (err) {
+    console.error('[auth] verify-email failed:', err && err.stack ? err.stack : err);
+    redirect('?verify=error');
+  }
+}
+
+async function handleResendVerification(req, res) {
+  const user = await getSessionUser(req);
+  if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'auth', AUTH_RATE_LIMIT_PER_MINUTE, AUTH_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many attempts -- please wait a bit and try again.' });
+  }
+  try {
+    const result = await pool.query('SELECT email_verified FROM users WHERE id = $1', [user.id]);
+    if (result.rows[0] && result.rows[0].email_verified) {
+      return sendJson(res, 200, { ok: true, alreadyVerified: true });
+    }
+    await sendVerificationEmail(req, user.id, user.email);
+    sendJson(res, 200, { ok: true, alreadyVerified: false });
+  } catch (err) {
+    console.error('[auth] resend-verification failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error sending that email. Try again in a moment.' });
+  }
+}
+
+// GET /api/me -- what account.html (and the small "verify your email" banner on the home screen)
+// reads to know who's logged in and whether their email is verified yet. Deliberately minimal:
+// just what the client needs to render, never password_hash or anything else from the row.
+async function handleMe(req, res) {
+  const user = await getSessionUser(req);
+  if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+  try {
+    const result = await pool.query('SELECT email_verified, created_at FROM users WHERE id = $1', [user.id]);
+    const row = result.rows[0] || {};
+    sendJson(res, 200, {
+      ok: true,
+      email: user.email,
+      isAdmin: user.isAdmin,
+      emailVerified: !!row.email_verified,
+      createdAt: row.created_at
+    });
+  } catch (err) {
+    console.error('[auth] /api/me failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error loading your account.' });
+  }
+}
+
+async function handleChangePassword(req, res) {
+  const user = await getSessionUser(req);
+  if (!user) return sendJson(res, 401, { error: 'Please log in.' });
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'auth', AUTH_RATE_LIMIT_PER_MINUTE, AUTH_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many attempts -- please wait a bit and try again.' });
+  }
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 10 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, 400, { error: 'Invalid JSON request body' });
+  }
+
+  const currentPassword = typeof parsed.currentPassword === 'string' ? parsed.currentPassword : '';
+  const newPassword = typeof parsed.newPassword === 'string' ? parsed.newPassword : '';
+  if (newPassword.length < 8) {
+    return sendJson(res, 400, { error: 'New password must be at least 8 characters.' });
+  }
+
+  try {
+    const result = await pool.query('SELECT password_hash FROM users WHERE id = $1', [user.id]);
+    const row = result.rows[0];
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) {
+      return sendJson(res, 400, { error: 'Current password is incorrect.' });
+    }
+    const passwordHash = hashPassword(newPassword);
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, user.id]);
+    // Same reasoning as the forgot-password flow: changing the password is exactly the moment to
+    // kill every session on the account, in case access had been shared or compromised. That
+    // includes this request's own session -- getSessionUser() never hands back the raw token, so
+    // there's no clean way to spare just this one -- simplest and safest is to drop all of them and
+    // have the client redirect to login, rather than leave a stale "am I still logged in here?" case.
+    await pool.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+    res.setHeader('Set-Cookie', clearSessionCookieHeader());
+    sendJson(res, 200, { ok: true });
+  } catch (err) {
+    console.error('[auth] change-password failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error changing your password.' });
+  }
+}
+
 async function serveStatic(req, res) {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   if (urlPath === '/') urlPath = '/index.html';
@@ -1040,6 +1264,15 @@ async function serveStatic(req, res) {
   // product sharing this same backend/accounts system (Martin's call, 2026-12-16), not a separate
   // site, so it's gated the same way: no session -> content-free login page instead.
   if (urlPath === '/closing.html' && pool) {
+    const user = await getSessionUser(req);
+    if (!user) {
+      urlPath = '/login.html';
+    }
+  }
+
+  // account.html (self-service: email verification status/resend, change password) gets the same
+  // gate -- there's nothing on it that makes sense to show an anonymous visitor.
+  if (urlPath === '/account.html' && pool) {
     const user = await getSessionUser(req);
     if (!user) {
       urlPath = '/login.html';
@@ -1120,6 +1353,18 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && req.url === '/api/admin/promote') {
     return handlePromoteAdmin(req, res);
+  }
+  if (req.method === 'GET' && req.url.startsWith('/api/verify-email')) {
+    return handleVerifyEmail(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/resend-verification') {
+    return handleResendVerification(req, res);
+  }
+  if (req.method === 'GET' && req.url === '/api/me') {
+    return handleMe(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/change-password') {
+    return handleChangePassword(req, res);
   }
   if (req.method === 'GET') {
     return serveStatic(req, res).catch((err) => {
