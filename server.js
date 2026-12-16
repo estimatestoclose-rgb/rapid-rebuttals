@@ -65,6 +65,59 @@ if (pool) {
 const MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5';
 const PORT = process.env.PORT || 3000;
 
+// Per Martin, 2026-12-16 (pre-launch review): /api/reply was a wide-open proxy to the Anthropic
+// API -- no auth, no rate limit, no origin check, just `{prompt}` straight through on our API key.
+// Anyone who finds the endpoint (one devtools network tab away, already live on a public domain)
+// could script requests directly to it, skip the app entirely, and either run up real API spend or
+// get the model to say arbitrary things attributable to this domain. This is a simple in-memory
+// per-IP limiter, no new dependency, sized generously for real gameplay (a full round is maybe
+// 8-12 calls) while still shutting down a scripted hammer: 20 calls/minute and 200/hour per IP.
+// A restart resets all counts -- acceptable here, this is abuse protection, not metering.
+const RATE_LIMIT_PER_MINUTE = 20;
+const RATE_LIMIT_PER_HOUR = 200;
+const rateLimitState = new Map(); // ip -> {minuteCount, minuteStart, hourCount, hourStart}
+
+function getClientIp(req) {
+  // Render (and any reverse proxy) sits in front of this process, so the real client IP is in
+  // x-forwarded-for, not the socket -- that'll just be the proxy's own address. The header can be
+  // a comma-separated chain (client, proxy1, proxy2, ...); the first entry is the original client.
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.length) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket && req.socket.remoteAddress || 'unknown';
+}
+
+// Returns null if the request is allowed, or a number of seconds to wait if it should be rejected.
+function checkRateLimit(ip) {
+  const now = Date.now();
+  let entry = rateLimitState.get(ip);
+  if (!entry) {
+    entry = { minuteCount: 0, minuteStart: now, hourCount: 0, hourStart: now };
+    rateLimitState.set(ip, entry);
+  }
+  if (now - entry.minuteStart >= 60 * 1000) { entry.minuteStart = now; entry.minuteCount = 0; }
+  if (now - entry.hourStart >= 60 * 60 * 1000) { entry.hourStart = now; entry.hourCount = 0; }
+
+  if (entry.minuteCount >= RATE_LIMIT_PER_MINUTE) {
+    return Math.ceil((entry.minuteStart + 60 * 1000 - now) / 1000);
+  }
+  if (entry.hourCount >= RATE_LIMIT_PER_HOUR) {
+    return Math.ceil((entry.hourStart + 60 * 60 * 1000 - now) / 1000);
+  }
+  entry.minuteCount++; entry.hourCount++;
+  return null;
+}
+
+// Without this, rateLimitState grows forever as new IPs show up over the life of the process.
+// Anything that hasn't made a request in 2+ hours is done being tracked -- sweep every 30 minutes.
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of rateLimitState) {
+    if (now - entry.hourStart >= 2 * 60 * 60 * 1000) { rateLimitState.delete(ip); }
+  }
+}, 30 * 60 * 1000).unref();
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -103,6 +156,16 @@ function readBody(req, limitBytes) {
 }
 
 async function handleReply(req, res) {
+  // Rate-limit check first, before even reading the body -- a blocked request should cost this
+  // server (and the Anthropic API) as little as possible.
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip);
+  if (retryAfterSeconds !== null) {
+    console.warn('[reply] rate limit hit for ' + ip + ', retry after ' + retryAfterSeconds + 's');
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many requests -- please slow down and try again in a few seconds.' });
+  }
+
   let parsed;
   try {
     const raw = await readBody(req, 200 * 1024); // 200kb limit, matches old express.json limit
