@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Rapid Rebuttals -- Canvassing Objection Drill</title>
+<title>Rapid Rebuttals &ndash; Canvassing Objection Drill</title>
 <meta name="description" content="Practice fielding real door-to-door objections against an AI homeowner, get graded, and build real reps for your canvassing team.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230b1830' d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26Z'%3E%3C/path%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -233,17 +233,17 @@
   .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 0 8px}
   .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
   .hero-title .accent{color:var(--hero-accent)}
-  .tagline-row{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:14px}
-  .hero-tagline{font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
-  .logout-link-inline{background:transparent;border:none;color:var(--hero-fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0;text-transform:none;letter-spacing:normal;font-weight:400}
-  .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em;margin-top:40px}
+  .hero-tagline{margin-top:14px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  .hero-right-col{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-top:40px}
+  .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em}
   .hero-blurb b{color:#fff;display:block}
   @media (max-width:520px){ .hero-blurb{display:none} }
+  .logout-link-inline{background:transparent;border:none;color:var(--hero-fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0;text-transform:none;letter-spacing:normal;font-weight:400}
   .plain-title{font-size:1.65rem;margin:0;color:var(--fg);text-transform:none;display:none}
   header.drill-mode .plain-title{display:block}
-  /* This button now only serves drill-mode (hero-banner, and the tagline-row logout button inside
+  /* This button now only serves drill-mode (hero-banner, and .hero-right-col's logout button inside
      it, are hidden entirely during a practice round -- see headerBannerEl.hidden in the script).
-     The home-screen logout control is .logout-link-inline above, sitting inline with the tagline. */
+     The home-screen logout control is .logout-link-inline above, sitting under the hero-blurb text. */
   .logout-link{display:none}
   header.drill-mode .logout-link{display:block;position:absolute;top:50px;right:0;background:transparent;border:none;color:var(--fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0}
 </style>
@@ -265,12 +265,12 @@
       </svg>
       <div class="hero-titles">
         <h1 class="hero-title">The Canvassing<br><span class="accent">Objection Drill</span></h1>
-        <div class="tagline-row">
-          <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
-          <button class="logout-link-inline" id="logoutBtnHome" type="button">Log out</button>
-        </div>
+        <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
       </div>
-      <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
+      <div class="hero-right-col">
+        <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
+        <button class="logout-link-inline" id="logoutBtnHome" type="button">Log out</button>
+      </div>
     </div>
     <div class="drill-title-row">
       <button class="back-link" id="backBtn" type="button" hidden>
@@ -314,6 +314,9 @@
     <div class="obj-grid" id="objGrid"></div>
     <div style="text-align:center;margin-top:18px">
       <a href="/closing.html" style="font-size:0.78rem;color:var(--accent);text-decoration:underline">Already past the door? Try the Sales Closing Drill &rarr;</a>
+    </div>
+    <div style="text-align:center;margin-top:10px;font-size:0.72rem">
+      <a href="/privacy.html" style="color:var(--fg-muted);text-decoration:underline">Privacy Policy</a> &middot; <a href="/terms.html" style="color:var(--fg-muted);text-decoration:underline">Terms of Use</a>
     </div>
   </div>
   <div class="log" id="log" hidden></div>

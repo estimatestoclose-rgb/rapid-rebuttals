@@ -3,9 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Log in -- Rapid Rebuttals</title>
-<meta name="description" content="Log in to Rapid Rebuttals.">
-<meta name="robots" content="noindex">
+<title>Rapid Rebuttals &ndash; Practice Real Sales Objections</title>
+<meta name="description" content="Rapid Rebuttals is a practice tool for door-to-door canvassers and in-home closers. Rehearse real objections against an AI homeowner, get graded, and build real reps before you're on a porch.">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230b1830' d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26Z'%3E%3C/path%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,8 +27,16 @@
   .hero-title .accent{color:var(--hero-accent)}
   .hero-tagline{margin-top:10px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
 
-  main{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:28px 16px 40px}
+  main{flex:1;display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px}
+  .pitch{width:100%;max-width:380px;margin-bottom:22px;text-align:center}
+  .pitch h2{font-size:1.15rem;margin:0 0 8px;color:var(--fg);font-family:"Oswald","Space Grotesk",sans-serif;font-weight:600}
+  .pitch p{font-size:0.86rem;color:var(--fg-muted);line-height:1.5;margin:0 0 14px}
+  .pitch ul{list-style:none;margin:0;padding:0;text-align:left;display:inline-block}
+  .pitch li{font-size:0.84rem;color:var(--fg);line-height:1.6;padding-left:22px;position:relative}
+  .pitch li::before{content:"\2713";position:absolute;left:0;color:var(--accent);font-weight:700}
   .auth-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:22px 20px;box-shadow:0 1px 2px rgba(22,35,58,0.04)}
+  .site-footer{margin-top:22px;font-size:0.72rem;color:var(--fg-muted);text-align:center}
+  .site-footer a{color:var(--fg-muted);text-decoration:underline}
   .tabs{display:flex;gap:6px;background:var(--bg);border-radius:999px;padding:4px;margin-bottom:18px}
   .tab-btn{flex:1;border:none;background:transparent;color:var(--fg-muted);font-weight:700;font-size:0.84rem;font-family:"Barlow",sans-serif;padding:8px 0;border-radius:999px;cursor:pointer}
   .tab-btn.active{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgba(22,35,58,0.08)}
@@ -58,6 +65,15 @@
 <div class="camo-strip"></div>
 
 <main class="gutter">
+  <div class="pitch">
+    <h2>Practice objections. Walk in ready.</h2>
+    <p>Rapid Rebuttals puts you in a live roleplay against an AI homeowner so you can rehearse real door-to-door and in-home objections before you're standing in front of one.</p>
+    <ul>
+      <li>Practice real objections against an AI that talks back</li>
+      <li>Get graded live and see exactly where a conversation stalled</li>
+      <li>Available any time &mdash; no partner or manager needed to drill with</li>
+    </ul>
+  </div>
   <div class="auth-card">
     <div class="tabs">
       <button type="button" class="tab-btn active" id="tabLogin">Log in</button>
@@ -82,6 +98,7 @@
 
     <div class="hint" id="modeHint">Need an account? Use the Sign up tab above -- passwords need at least 8 characters.</div>
   </div>
+  <div class="site-footer"><a href="/privacy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Use</a></div>
 </main>
 
 <script>
