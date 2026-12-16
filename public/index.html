@@ -123,11 +123,17 @@
   .row.rep .avatar{background:var(--rep-bubble);color:var(--rep-fg)}
   .sticky-avatar{position:sticky;top:12px;z-index:2;flex:0 0 auto}
   .sticky-avatar .avatar.photo{width:240px;height:240px;border-radius:16px;box-shadow:0 12px 24px -12px rgba(22,35,58,0.4)}
+  /* Per Martin, 2026-12-16 (live, mid-round): the running score lived only in the small pill up in
+     the header, easy to lose track of while actually heads-down in the conversation. The avatar is
+     already sticky (stays on screen the whole round), so a bigger duplicate of the same live score,
+     stacked right above her, stays in view the same way without taking attention off the chat. */
+  .sticky-score{font-family:"Oswald",sans-serif;font-weight:700;font-size:1.3rem;letter-spacing:.03em;color:var(--hero-1);text-align:center;margin-bottom:8px}
   @media (max-width:640px){
     .log{flex-direction:column;align-items:center;gap:8px}
     .log-messages{width:100%}
     .sticky-avatar{position:sticky;top:0;background:var(--bg);padding:8px 0;align-self:center}
     .sticky-avatar .avatar.photo{width:150px;height:150px}
+    .sticky-score{font-size:1.1rem;margin-bottom:6px}
   }
   .mouth-shape{transform-box:fill-box;transform-origin:50% 50%}
   .avatar.talking .mouth-shape{animation:mouth-talk .32s ease-in-out infinite}
@@ -394,10 +400,10 @@
     },
     seen_you_around: {
       key:"seen_you_around", name:"I See You Guys All the Time", voice:"airy", hairKey:"femaleLong", leadGoal:true,
-      objectionLine:"Honestly, I see you guys around this neighborhood all the time -- what's that about?",
+      objectionLine:"Honestly, I see you guys around this neighborhood all the time.",
       brief:"Not hostile, just curious or a little annoyed. The fix is a confident, honest answer, not getting defensive.",
-      persona:"You are a homeowner who has noticed this company's reps in the neighborhood repeatedly and is asking about it -- more curious or mildly skeptical than angry. You soften if the canvasser answers honestly and confidently (for example, they're doing jobs on the street, running a route, or following up with specific homes) without getting defensive or acting like the question is an attack, and then pivots back to why they're at this specific door today. You stay guarded if the canvasser acts cagey, annoyed, or dismissive about the question, or never connects it back to anything relevant to your own house. Important: you already recognize this company -- you have seen them around repeatedly, which is the entire premise of your own question -- so you are never confused about who they are in a basic sense, and must never say things like \"I\'m not sure who you guys are\" or \"I don\'t know who you are\" as if this were the first time you\'d encountered them; that is a different objection, not this one. Your real curiosity is narrower and specific: why they\'re around so often, or whether that connects to your own house today -- not their basic identity, which you already know in general terms. If the canvasser gives a specific, honest, locally-grounded answer (a current job on a specific nearby house, a storm-related route, a follow-up list) and pivots back to your own house, that satisfies real curiosity and should soften you noticeably -- don\'t stay guarded or invent a fresh identity doubt after a reply that already met what you actually asked for. Stay in character, one to two sentences only.",
-      technique:"Don't get defensive about being seen around -- it's a sign of a real local presence, not a weakness. Answer honestly and confidently (a current job on the street, a route, a follow-up list) and pivot straight back to why you're at this door specifically today.",
+      persona:"You are a homeowner who has noticed this company's reps in the neighborhood repeatedly and is asking about it -- more curious or mildly skeptical than angry. You soften if the canvasser answers honestly and confidently (for example, they're doing jobs on the street, running a route, following up with specific homes, or running a sales promotion/campaign in the neighborhood) without getting defensive or acting like the question is an attack, and then pivots back to why they're at this specific door today. You stay guarded if the canvasser acts cagey, annoyed, or dismissive about the question, or never connects it back to anything relevant to your own house. Important: you already recognize this company -- you have seen them around repeatedly, which is the entire premise of your own question -- so you are never confused about who they are in a basic sense, and must never say things like \"I\'m not sure who you guys are\" or \"I don\'t know who you are\" as if this were the first time you\'d encountered them; that is a different objection, not this one. Your real curiosity is narrower and specific: why they\'re around so often, or whether that connects to your own house today -- not their basic identity, which you already know in general terms. If the canvasser gives a specific, honest, locally-grounded answer (a current job on a specific nearby house, a storm-related route, a follow-up list, or a neighborhood promotion/campaign) and pivots back to your own house, that satisfies real curiosity and should soften you noticeably -- don\'t stay guarded or invent a fresh identity doubt after a reply that already met what you actually asked for. Found live 2026-12-16: the canvasser answered with \"we are having a huge promotion in the neighborhood promoting our window and door products\" -- that IS a specific, honest, locally-grounded reason, every bit as valid as a job on the street or a route; once an answer like that has been given, your curiosity about why they're around is actually resolved and you must never ask a version of that same question again later in the conversation (no \"still, I'd like to know what's bringing you out this way so often\" or similar) just because a few more lines of small talk happened in between -- you already got your answer, full stop. Stay in character, one to two sentences only.",
+      technique:"Don't get defensive about being seen around -- it's a sign of a real local presence, not a weakness. Answer honestly and confidently (a current job on the street, a route, a follow-up list, a neighborhood promotion) and pivot straight back to why you're at this door specifically today.",
       resolutionGoal:"the rep gets a specific day/time for a visit -- re-engaging with why the rep is at the door today is a good sign, and a phone number along the way is good, credited technique, but neither one by itself resolves the round."
     },
     cant_afford_it: {
@@ -1464,6 +1470,12 @@
 
   function updateLiveScore(){
     if(liveScoreEl) liveScoreEl.innerHTML = '&#9733; ' + score;
+    // #stickyScore isn't cached like liveScoreEl -- renderLog() tears down and rebuilds the whole
+    // sticky-avatar subtree (including this element) on every render, so a cached reference would
+    // go stale the moment that happens. Re-query by id each time instead; harmless no-op when the
+    // conversation log isn't on screen at all (no current objection selected yet).
+    const stickyScoreEl = document.getElementById('stickyScore');
+    if(stickyScoreEl) stickyScoreEl.innerHTML = '&#9733; ' + score;
   }
 
   // Shows one or more floating "+N LABEL" celebrations stacked in the point-toast layer, then
@@ -1802,7 +1814,8 @@
       sticky.className = 'sticky-avatar';
       const persona = avatarPersonaForObjection(OBJECTIONS[current]);
       const isTalking = speakingKey === current;
-      sticky.innerHTML = '<div class="avatar photo'+(isTalking?' talking':'')+'">'
+      sticky.innerHTML = '<div class="sticky-score" id="stickyScore">&#9733; ' + score + '</div>'
+        + '<div class="avatar photo'+(isTalking?' talking':'')+'">'
         + '<img class="mouth-closed" src="avatars/'+persona+'-closed.png" alt="'+persona+'">'
         + '<img class="mouth-open" src="avatars/'+persona+'-open.png" alt="">'
         + '</div>';
@@ -1875,24 +1888,33 @@
   // round to round. Per product, independently: 50/50 between a vague "never actually counted"
   // version (so "too many to count" really is the answer about half the time, as asked) and a
   // concrete version with a number pulled from a small realistic pool instead of always the same
-  // one. Deliberately keeps every OTHER detail (age, material, style) identical to the original
-  // fixed fact -- only the quantity itself, and whether a quantity is given at all, varies.
+  // one.
+  // Follow-up per Martin, 2026-12-16 (live, "I See You Guys All the Time" / windows): "still with
+  // the 35 years old should be more random however i like this convo so far" -- the quantity fix
+  // above left age as the one remaining fixed, always-identical number (windows always "35 years
+  // old", roofing always "18 years old"). Same treatment now applies to age: pulled independently
+  // from its own small realistic pool, not tied to which quantity (or quantity-vagueness) branch
+  // got picked.
   function rollScopingFacts(){
     function pick(pool){ return pool[Math.floor(Math.random() * pool.length)]; }
     const windowCounts = [9, 12, 15, 18, 20, 22, 25];
+    const windowAges = [20, 25, 30, 35, 40, 45];
     const gutterFeet = [120, 150, 165, 180, 200, 220, 250];
     const roofSqft = [1400, 1600, 1800, 2000, 2200, 2400];
+    const roofAges = [12, 15, 18, 20, 22, 25];
+    const windowAge = pick(windowAges);
     const windows = Math.random() < 0.5
-      ? ('This house has ' + pick(windowCounts) + ' windows total -- original single-pane, roughly 35 years old, mostly standard double-hung.')
-      : "This house has a bunch of old single-pane windows, original to the house and roughly 35 years old, mostly standard double-hung -- you've honestly never counted exactly how many, there's just a lot of them.";
+      ? ('This house has ' + pick(windowCounts) + ' windows total -- original single-pane, roughly ' + windowAge + ' years old, mostly standard double-hung.')
+      : ("This house has a bunch of old single-pane windows, original to the house and roughly " + windowAge + " years old, mostly standard double-hung -- you've honestly never counted exactly how many, there's just a lot of them.");
     const gutters = Math.random() < 0.5
       ? ('This house has roughly ' + pick(gutterFeet) + ' feet of gutters around a single story, no gutter guards installed right now.')
       : "This house has gutters running the whole way around a single story, no guards installed right now -- you've never actually measured the footage, just know it's a fair amount.";
     const sqft = pick(roofSqft);
     const squares = Math.round(sqft / 100);
+    const roofAge = pick(roofAges);
     const roofing = Math.random() < 0.5
-      ? ('This roof is roughly ' + sqft.toLocaleString() + ' square feet (about ' + squares + ' squares), asphalt shingle, around 18 years old.')
-      : "This roof is asphalt shingle, around 18 years old, covering the whole house -- you've never had the exact square footage measured out, just know it's a normal size for the house.";
+      ? ('This roof is roughly ' + sqft.toLocaleString() + ' square feet (about ' + squares + ' squares), asphalt shingle, around ' + roofAge + ' years old.')
+      : ("This roof is asphalt shingle, around " + roofAge + " years old, covering the whole house -- you've never had the exact square footage measured out, just know it's a normal size for the house.");
     return { windows: windows, gutters: gutters, roofing: roofing };
   }
   // Picks the actual detail only once it's about to be delivered (see buildReplyPrompt), so it can
@@ -2455,7 +2477,15 @@
     // pre-filter (short AND no closing punctuation/quote -- the shape of a cut-off dropped word, not a
     // real deliberately terse reply) gates a single cheap yes/no model call, so a normal, complete rep
     // line -- the overwhelming majority of turns -- never pays for the extra check at all.
-    const looksPossiblyGarbled = text.length <= 70 && !/[.!?'"]\s*$/.test(text);
+    // Found live 2026-12-16 (Martin, after owning the phrasing wasn't his best but still): "today 6" --
+    // sent twice, identically -- got flagged GARBLED both times by the semantic check below, even though
+    // it's not cut off or missing anything, just terse. Real dropped-word artifacts (the motivating case,
+    // "no wrong answe") mangle or truncate an actual word; "today 6" is two complete, readable words that
+    // land as plain shorthand for "today at six" in a conversation where that exact day/time was already
+    // on the table. A short line that plainly contains a recognizable day/time reference is strong,
+    // cheap, deterministic evidence it's genuine blunt phrasing, not noise -- skip the semantic check
+    // entirely in that case rather than trusting it to draw that line correctly every time.
+    const looksPossiblyGarbled = text.length <= 70 && !/[.!?'"]\s*$/.test(text) && !DAYTIME_MENTION_RE.test(text) && !CLOCK_TIME_RE.test(text);
     if(looksPossiblyGarbled){
       busy = true; sendBtn.disabled = true;
       try{
@@ -3334,13 +3364,23 @@
       // unprompted. Now mirrors the schedulingAlreadyRaised gating the introducesSchedulingConcept guard
       // just above already uses: only reach for the day/time fallback when scheduling has genuinely
       // already been raised; otherwise fall back to the same neutral, non-scheduling line that guard uses.
+      // Found live 2026-12-16 (Martin, "make sure they understand today at 6 as a day and time"): the
+      // rep's CURRENT line was "today at 6pm" -- a real, specific day and time -- but this guard still
+      // fell back to "I'd want an actual day and time before I agree to anything -- what did you have in
+      // mind?", flatly denying an offer that was sitting right there in the conversation. The
+      // schedulingAlreadyRaised fallback was only ever meant for "scheduling has come up at some point,
+      // but nothing concrete is on the table right now" -- never for when the rep's own current line
+      // already names a real day/time, which needs a reply that declines or counters THAT specific offer
+      // instead of pretending it was never made.
       if(parsed.line && VAGUE_ANYTIME_RE.test(parsed.line)){
         const finalVagueClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
         const finalVagueKept = finalVagueClauses.filter(function(clause){ return clause.trim() && !VAGUE_ANYTIME_RE.test(clause); });
         const finalVagueStripped = finalVagueKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-        const finalVagueFallback = schedulingAlreadyRaised
-          ? "I'd want an actual day and time before I agree to anything -- what did you have in mind?"
-          : "I'm still not sure about moving forward with this.";
+        const finalVagueFallback = DAYTIME_MENTION_RE.test(text)
+          ? "That doesn't really work for me -- what else did you have in mind?"
+          : (schedulingAlreadyRaised
+            ? "I'd want an actual day and time before I agree to anything -- what did you have in mind?"
+            : "I'm still not sure about moving forward with this.");
         parsed = Object.assign({}, parsed, { line: finalVagueStripped || finalVagueFallback });
       }
       // Found live 2026-12-15 (Martin, flagged "she set this for me" after a round WON on it): the
