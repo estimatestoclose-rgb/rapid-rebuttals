@@ -65,6 +65,12 @@ if (pool) {
     )
   `).then(() => {
     console.log('[auth] users table ready');
+    // Added after the users table already existed in production -- IF NOT EXISTS on the column
+    // itself makes this safe to run every boot, same CREATE-TABLE-IF-NOT-EXISTS spirit as the rest
+    // of this file. is_admin gates the new admin page/API; nobody is an admin by default.
+    return pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT false`);
+  }).then(() => {
+    console.log('[auth] users.is_admin column ready');
   }).catch((err) => {
     console.error('[auth] failed to ensure users table exists:', err && err.stack ? err.stack : err);
   });
@@ -80,6 +86,20 @@ if (pool) {
     console.log('[auth] sessions table ready');
   }).catch((err) => {
     console.error('[auth] failed to ensure sessions table exists:', err && err.stack ? err.stack : err);
+  });
+
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ
+    )
+  `).then(() => {
+    console.log('[auth] password_reset_tokens table ready');
+  }).catch((err) => {
+    console.error('[auth] failed to ensure password_reset_tokens table exists:', err && err.stack ? err.stack : err);
   });
 } else {
   console.warn('[log] DATABASE_URL not set -- conversation logging is disabled (gameplay is unaffected).');
@@ -233,12 +253,14 @@ async function getSessionUser(req) {
   if (!token) return null;
   try {
     const result = await pool.query(
-      `SELECT u.id, u.email FROM sessions s
+      `SELECT u.id, u.email, u.is_admin FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token = $1 AND s.expires_at > now()`,
       [token]
     );
-    return result.rows[0] ? { id: result.rows[0].id, email: result.rows[0].email } : null;
+    return result.rows[0]
+      ? { id: result.rows[0].id, email: result.rows[0].email, isAdmin: !!result.rows[0].is_admin }
+      : null;
   } catch (err) {
     console.error('[auth] session lookup failed:', err && err.stack ? err.stack : err);
     return null;
@@ -246,6 +268,59 @@ async function getSessionUser(req) {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// ---- Password reset -------------------------------------------------------------------------
+// Sends mail through Resend's HTTP API (https://resend.com) -- no new npm dependency, same as
+// everything else in this file, since it's just a fetch() call. RESEND_API_KEY is a Render env
+// var, same pattern as ANTHROPIC_API_KEY and ADMIN_TOKEN. RESEND_FROM_EMAIL lets this go out from
+// a verified domain once one exists; defaults to Resend's own shared test domain so this works
+// immediately without any DNS setup, though deliverability to real inboxes is better once a real
+// domain is verified in the Resend dashboard and RESEND_FROM_EMAIL is set to use it.
+const RESEND_API_KEY = process.env.RESEND_API_KEY;
+const RESEND_FROM_EMAIL = process.env.RESEND_FROM_EMAIL || 'Rapid Rebuttals <onboarding@resend.dev>';
+
+async function sendEmail(to, subject, html) {
+  if (!RESEND_API_KEY) {
+    console.warn('[email] RESEND_API_KEY not set -- skipping send to ' + to + ' (subject: ' + subject + ')');
+    return { ok: false, skipped: true };
+  }
+  try {
+    const resp = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + RESEND_API_KEY
+      },
+      body: JSON.stringify({ from: RESEND_FROM_EMAIL, to: [to], subject, html })
+    });
+    if (!resp.ok) {
+      const errBody = await resp.text();
+      console.error('[email] Resend API error', resp.status, errBody);
+      return { ok: false, status: resp.status };
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error('[email] send failed:', err && err.stack ? err.stack : err);
+    return { ok: false, error: String(err && err.message || err) };
+  }
+}
+
+const RESET_TOKEN_TTL_SECONDS = 60 * 60; // 1 hour
+
+async function createPasswordResetToken(userId) {
+  const token = generateSessionToken(); // same random-32-bytes-hex generator, no reason to duplicate it
+  await pool.query(
+    `INSERT INTO password_reset_tokens (token, user_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')`,
+    [token, userId]
+  );
+  return token;
+}
+
+function resetEmailHtml(resetUrl) {
+  return '<p>Someone (hopefully you) asked to reset the password on your Rapid Rebuttals account.</p>'
+    + '<p><a href="' + resetUrl + '">Click here to set a new password</a>. This link works once and expires in 1 hour.</p>'
+    + '<p>If you didn\'t request this, you can ignore this email -- your password hasn\'t been changed.</p>';
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -407,6 +482,37 @@ function isAuthorizedAdmin(req) {
   if (!ADMIN_TOKEN) return false;
   const given = req.headers['x-admin-token'];
   return typeof given === 'string' && given === ADMIN_TOKEN;
+}
+
+// One-time bootstrap for the is_admin flag: the only way to make a user an admin, since the
+// is_admin-gated /api/admin/* endpoints obviously can't be used to create the first admin. Gated
+// on the same long-random ADMIN_TOKEN as /api/log-query (same 404-on-wrong-token treatment) rather
+// than inventing a second credential. The account must already exist (sign up normally first).
+async function handlePromoteAdmin(req, res) {
+  if (!isAuthorizedAdmin(req)) { res.writeHead(404); return res.end('Not found'); }
+  if (!pool) return sendJson(res, 500, { error: 'No DATABASE_URL configured.' });
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 2 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, 400, { error: 'Invalid JSON request body' });
+  }
+
+  const email = typeof parsed.email === 'string' ? parsed.email.trim().toLowerCase() : '';
+  if (!email) return sendJson(res, 400, { error: 'Missing "email" in request body' });
+
+  try {
+    const result = await pool.query('UPDATE users SET is_admin = true WHERE email = $1 RETURNING id, email', [email]);
+    if (!result.rows[0]) {
+      return sendJson(res, 404, { error: 'No account with that email. Sign up first, then promote.' });
+    }
+    sendJson(res, 200, { ok: true, email: result.rows[0].email });
+  } catch (err) {
+    console.error('[admin] promote failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: String(err && err.message || err) });
+  }
 }
 
 async function handleLogQuery(req, res) {
@@ -639,6 +745,172 @@ async function handleLogout(req, res) {
   sendJson(res, 200, { ok: true });
 }
 
+function getBaseUrl(req) {
+  const host = req.headers['host'] || 'rapidrebuttals.com';
+  const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+  return (isLocal ? 'http://' : 'https://') + host;
+}
+
+async function handleRequestPasswordReset(req, res) {
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'auth', AUTH_RATE_LIMIT_PER_MINUTE, AUTH_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many attempts -- please wait a bit and try again.' });
+  }
+
+  // Same generic "ok" response regardless of whether the email exists, matches, or anything fails
+  // downstream -- a password reset endpoint is a classic way to enumerate valid accounts if it
+  // responds differently for "no such email" vs. "email sent". This always looks identical from
+  // the outside.
+  const GENERIC_RESPONSE = { ok: true, message: 'If that email has an account, a reset link is on its way.' };
+
+  if (!pool) return sendJson(res, 200, GENERIC_RESPONSE);
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 10 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, 200, GENERIC_RESPONSE); // still generic even on bad input
+  }
+
+  const email = typeof parsed.email === 'string' ? parsed.email.trim().toLowerCase() : '';
+  if (!email || !EMAIL_RE.test(email)) {
+    return sendJson(res, 200, GENERIC_RESPONSE);
+  }
+
+  try {
+    const result = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+    const user = result.rows[0];
+    if (user) {
+      const token = await createPasswordResetToken(user.id);
+      const resetUrl = getBaseUrl(req) + '/reset-password.html?token=' + encodeURIComponent(token);
+      const emailResult = await sendEmail(email, 'Reset your Rapid Rebuttals password', resetEmailHtml(resetUrl));
+      if (!emailResult.ok) {
+        // Email delivery failing is a real operational problem, but still never reveal that to the
+        // caller -- log it server-side so it's visible in Render's logs, not in the response.
+        console.error('[auth] password reset email failed to send to ' + email);
+      }
+    }
+  } catch (err) {
+    console.error('[auth] request-password-reset failed:', err && err.stack ? err.stack : err);
+  }
+  sendJson(res, 200, GENERIC_RESPONSE);
+}
+
+async function handleResetPassword(req, res) {
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'auth', AUTH_RATE_LIMIT_PER_MINUTE, AUTH_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many attempts -- please wait a bit and try again.' });
+  }
+  if (!pool) {
+    return sendJson(res, 500, { error: 'Accounts are not configured on this server yet (no DATABASE_URL).' });
+  }
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 10 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, 400, { error: 'Invalid JSON request body' });
+  }
+
+  const token = typeof parsed.token === 'string' ? parsed.token : '';
+  const password = typeof parsed.password === 'string' ? parsed.password : '';
+  if (!token) {
+    return sendJson(res, 400, { error: 'Missing or invalid reset link.' });
+  }
+  if (password.length < 8) {
+    return sendJson(res, 400, { error: 'Password must be at least 8 characters.' });
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT user_id FROM password_reset_tokens WHERE token = $1 AND used_at IS NULL AND expires_at > now()`,
+      [token]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      return sendJson(res, 400, { error: 'That reset link is invalid or has expired. Request a new one.' });
+    }
+    const passwordHash = hashPassword(password);
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [passwordHash, row.user_id]);
+    await pool.query('UPDATE password_reset_tokens SET used_at = now() WHERE token = $1', [token]);
+    // Resetting a password is exactly the moment to kill every other existing session on the
+    // account too -- if someone else had access via a stolen/shared session, this locks them out.
+    await pool.query('DELETE FROM sessions WHERE user_id = $1', [row.user_id]);
+    sendJson(res, 200, { ok: true });
+  } catch (err) {
+    console.error('[auth] reset-password failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error resetting your password.' });
+  }
+}
+
+// ---- Admin (read-only) -----------------------------------------------------------------------
+// Gated on a logged-in session belonging to a user with is_admin = true. This is separate from the
+// older ADMIN_TOKEN-header-gated /api/log-query endpoint above, which still works unchanged (it's
+// handy for one-off curl/fetch queries); this is the one the new admin.html page itself calls.
+async function requireAdmin(req, res) {
+  const user = await getSessionUser(req);
+  if (!user) {
+    sendJson(res, 401, { error: 'Please log in.' });
+    return null;
+  }
+  if (!user.isAdmin) {
+    sendJson(res, 403, { error: 'Not authorized.' });
+    return null;
+  }
+  return user;
+}
+
+async function handleAdminUsers(req, res) {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  if (!pool) return sendJson(res, 200, { ok: true, users: [] });
+  try {
+    const result = await pool.query(
+      `SELECT id, email, is_admin, created_at,
+              (SELECT max(created_at) FROM sessions s WHERE s.user_id = users.id) AS last_login
+       FROM users ORDER BY created_at DESC LIMIT 500`
+    );
+    sendJson(res, 200, { ok: true, users: result.rows });
+  } catch (err) {
+    console.error('[admin] users query failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: String(err && err.message || err) });
+  }
+}
+
+async function handleAdminSummary(req, res) {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  if (!pool) return sendJson(res, 200, { ok: true, totalUsers: 0, totalsByOutcome: [], totalsByGrade: [] });
+  try {
+    const totalUsers = await pool.query('SELECT count(*)::int AS n FROM users');
+    const totals = await pool.query(
+      `SELECT outcome, count(*)::int AS n FROM conversation_logs GROUP BY outcome ORDER BY n DESC`
+    );
+    const grades = await pool.query(
+      `SELECT grade_color, count(*)::int AS n FROM conversation_logs WHERE grade_color IS NOT NULL GROUP BY grade_color ORDER BY n DESC`
+    );
+    const recentSignups = await pool.query(
+      `SELECT count(*)::int AS n FROM users WHERE created_at > now() - interval '7 days'`
+    );
+    sendJson(res, 200, {
+      ok: true,
+      totalUsers: totalUsers.rows[0] ? totalUsers.rows[0].n : 0,
+      signupsLast7Days: recentSignups.rows[0] ? recentSignups.rows[0].n : 0,
+      totalsByOutcome: totals.rows,
+      totalsByGrade: grades.rows
+    });
+  } catch (err) {
+    console.error('[admin] summary query failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: String(err && err.message || err) });
+  }
+}
+
 async function serveStatic(req, res) {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   if (urlPath === '/') urlPath = '/index.html';
@@ -655,6 +927,19 @@ async function serveStatic(req, res) {
     const user = await getSessionUser(req);
     if (!user) {
       urlPath = '/login.html';
+    }
+  }
+
+  // admin.html gets the same treatment, plus an is_admin check: no session -> login page; logged
+  // in but not an admin -> a plain 403 (never silently fall back to login.html there, that would
+  // look like a bug/loop to a logged-in non-admin who stumbles onto the URL).
+  if (urlPath === '/admin.html' && pool) {
+    const user = await getSessionUser(req);
+    if (!user) {
+      urlPath = '/login.html';
+    } else if (!user.isAdmin) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Not authorized');
     }
   }
 
@@ -701,6 +986,21 @@ const server = http.createServer((req, res) => {
   }
   if (req.method === 'POST' && req.url === '/api/logout') {
     return handleLogout(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/request-password-reset') {
+    return handleRequestPasswordReset(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/reset-password') {
+    return handleResetPassword(req, res);
+  }
+  if (req.method === 'GET' && req.url === '/api/admin/users') {
+    return handleAdminUsers(req, res);
+  }
+  if (req.method === 'GET' && req.url === '/api/admin/summary') {
+    return handleAdminSummary(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/admin/promote') {
+    return handlePromoteAdmin(req, res);
   }
   if (req.method === 'GET') {
     return serveStatic(req, res).catch((err) => {
