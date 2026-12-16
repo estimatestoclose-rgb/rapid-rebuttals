@@ -176,6 +176,10 @@
   .grade-badge.yellow{background:#d4a017;color:#231c04}
   .grade-badge.green{background:#2e7d4f;color:#fff}
 
+  .hint-card{background:var(--surface);border:1px solid #c77d00;border-radius:12px;padding:14px 16px;font-size:0.88rem;line-height:1.55;white-space:pre-wrap}
+  .hint-headline{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.08em;color:#c77d00;text-transform:uppercase;margin-bottom:6px}
+  .hint-body{font-size:0.88rem;color:var(--fg);line-height:1.55}
+
   .banner{max-width:760px;margin:10px auto 0;padding:10px 14px;border-radius:10px;font-size:0.82rem;border:1px solid var(--danger);color:var(--danger);background:transparent}
 
   footer{flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding-bottom:max(10px, env(safe-area-inset-bottom,0px));position:sticky;bottom:0;z-index:5}
@@ -303,6 +307,10 @@
         <button class="voice-toggle" id="voiceToggleBtn" type="button" hidden aria-label="Toggle voice replies" title="Voice replies"></button>
       </div>
       <button class="coach-btn" id="nextBtn" type="button" hidden>Next objection &rarr;</button>
+      <button class="coach-btn" id="hintBtn" type="button" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A6 6 0 1 0 6.1 7.1 6 6 0 0 0 7.5 11.5c.76.76 1.23 1.52 1.41 2.5"/></svg>
+        <span>Hint</span>
+      </button>
       <button class="coach-btn" id="gradeBtn" type="button" disabled>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
         <span>Get my grade</span>
@@ -1253,6 +1261,7 @@
   const inputEl = document.getElementById('input');
   const sendBtn = document.getElementById('sendBtn');
   const gradeBtn = document.getElementById('gradeBtn');
+  const hintBtn = document.getElementById('hintBtn');
   const nextBtn = document.getElementById('nextBtn');
   const seqToggle = document.getElementById('seqToggle');
   const seqSwitch = document.getElementById('seqSwitch');
@@ -1703,6 +1712,16 @@
         body.textContent = text;
         card.appendChild(headline);
         card.appendChild(body);
+      } else if(opts.hint){
+        card.className = 'card hint-card';
+        const headline = document.createElement('div');
+        headline.className = 'hint-headline';
+        headline.textContent = 'COACH';
+        const body = document.createElement('div');
+        body.className = 'hint-body';
+        body.textContent = text;
+        card.appendChild(headline);
+        card.appendChild(body);
       } else {
         card.className = 'card';
         card.textContent = text;
@@ -1772,7 +1791,7 @@
     for(let i = msgs.length - 1; i >= 0; i--){ if(msgs[i].speaker === 'homeowner'){ lastHomeownerIdx = i; break; } }
     msgs.forEach((m,i)=>{
       const talking = i === lastHomeownerIdx && speakingKey === current;
-      messagesWrap.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, win:m.win, loss:m.loss, mood:m.mood, talking}));
+      messagesWrap.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, win:m.win, loss:m.loss, hint:m.hint, mood:m.mood, talking}));
     });
     logEl.scrollTop = logEl.scrollHeight;
     main_scroll();
@@ -1944,6 +1963,15 @@
     gradeBtn.disabled = repTurns < 1 || busy || sampleState !== 'ready';
   }
 
+  // Unlike the grade button, the hint button is available from the very first screen of a round
+  // (no minimum rep-turn requirement) -- a rep stuck on how to even OPEN should be able to ask for
+  // a nudge too, not just once they're already a turn or two in. Disabled once the round has ended:
+  // there's no "next move" left to coach once it's over, that's what Get my grade is for instead.
+  function renderHintAvailability(){
+    if(!current){ hintBtn.disabled = true; return; }
+    hintBtn.disabled = ended[current] || busy || sampleState !== 'ready';
+  }
+
   function renderNextAvailability(){
     if(!current){ nextBtn.hidden = true; return; }
     // Available once the round is over for ANY reason -- a win, a closed door, or hitting the turn cap --
@@ -2002,7 +2030,7 @@
     if(screen === 'home' || !current){
       renderHome();
     } else {
-      renderBrief(); renderLog(); renderGradeAvailability(); renderNextAvailability(); renderHardModeRow(); renderComposer();
+      renderBrief(); renderLog(); renderGradeAvailability(); renderHintAvailability(); renderNextAvailability(); renderHardModeRow(); renderComposer();
     }
     renderBanner(); renderVoiceUI();
   }
@@ -2170,6 +2198,27 @@
     return m ? m[1].toLowerCase() : null;
   }
 
+  // The "Hint" button -- an in-round coaching nudge, separate from the post-round grade above.
+  // Deliberately NOT a verbatim line to read back: on-demand only (never automatic) and worded as
+  // tactical direction with at most one loose, generic example phrase, so the rep still has to put
+  // it in their own words. Automatic or copy-paste hints would gut the actual training value of the
+  // drill -- see the conversation with Martin, 2026-12-16, on why this stays on the abstract-leaning
+  // side rather than handing over an exact sentence.
+  function buildCoachPrompt(key){
+    const sc = OBJECTIONS[key];
+    const convo = transcripts[key].map(m=>{
+      if(m.speaker==='rep') return 'REP: ' + m.text;
+      if(m.speaker==='homeowner') return 'HOMEOWNER: '+m.text;
+      return null;
+    }).filter(Boolean).join('\n');
+    const repTurnsSoFar = transcripts[key].filter(m=>m.speaker==='rep').length;
+    return 'You are a blunt, experienced door-to-door canvassing sales manager, standing just out of earshot, coaching a rep who is mid-conversation at the door and stuck. You are NOT the homeowner and you are NOT grading a finished round -- you are giving ONE quick, practical nudge for the rep\'s very NEXT line, before they send it.'
+      + '\n\nThe objection being practiced is "' + sc.name + '" (opening brush-off: "' + sc.objectionLine + '"). What actually resolves this specific objection: ' + sc.resolutionGoal
+      + '\n\nConversation so far:\n' + convo + (repTurnsSoFar === 0 ? '\n\n(The rep has not said anything yet -- this is their very first line of the round.)' : '')
+      + '\n\nThe real win conditions this coaching should steer toward, regardless of which objection this is: composure and confident, on-topic delivery matter more than a clever rebuttal; never hedge an offer ("if you\'d like", "we could") -- state the next step like it\'s already happening; never name a price or dollar range at the door, ever; a real close needs TWO specific time options (a day and a time or window), never one guessed time and never a vague "whenever works"; if a spouse or other logistics condition comes up, don\'t push past it and don\'t leave it open-ended -- pencil in a specific time anyway with a tie-down ("...and if that doesn\'t work once you\'ve talked to him, just call to move it, sound fair?"); the commitment has to finish in this conversation -- never end on "I\'ll call you" or "I\'ll follow up," the info or the time has to lock now.'
+      + '\n\nGive ONE short, tactical hint (2-4 sentences, plain text, no markdown, no bullet points) for what the rep should do on their very next line specifically, based on exactly where this conversation actually is right now. Tell them the MOVE to make (acknowledge what she just said, ask the one qualifying question still missing, pivot to an assumptive close, offer two specific times, address the logistics condition with a pencil-in, whatever actually applies here) -- don\'t just restate generic advice that could apply to any round. You may include ONE short illustrative example phrase in parentheses if it genuinely helps, but the rep should still be putting it in their own words, not reading your sentence verbatim -- so keep any example loose and generic (placeholder days/times, not a full scripted line). Talk directly to the rep as "you," like a real manager coaching from the sideline, not like a textbook.';
+  }
+
   async function sendRepLine(){
     const text = inputEl.value.trim();
     if(!text || busy || !current || ended[current]) return;
@@ -2178,7 +2227,7 @@
     transcripts[key].push({speaker:'rep', text, time: elapsed(key)});
     inputEl.value = '';
     autosize();
-    renderLog(); renderGradeAvailability();
+    renderLog(); renderGradeAvailability(); renderHintAvailability();
 
     // Per Martin: "Lead With Your Pitch" mode -- the rep opens cold, in their own words, before the
     // homeowner's scripted brush-off ever appears. The brush-off is the same fixed line either way
@@ -3479,6 +3528,31 @@
     renderAll();
   }
 
+  async function getHint(){
+    if(busy || !current || ended[current] || sampleState !== 'ready') return;
+    stopDictationIfListening();
+    const key = current;
+    busy = true; hintBtn.disabled = true;
+    const typingRow = bubbleRow('homeowner', '', {typing:true});
+    logEl.appendChild(typingRow); main_scroll();
+    try{
+      const result = await sample(buildCoachPrompt(key), {modelTier:'default', cache:false});
+      typingRow.remove();
+      const text = (result && result.text ? result.text : 'No hint available right now.').trim();
+      transcripts[key].push({speaker:'system', text, hint:true});
+    } catch(err){
+      typingRow.remove();
+      if(err && err.code === 'not_granted'){ sampleState = 'not_granted'; }
+      else if(err && err.code === 'rate_limited'){
+        transcripts[key].push({speaker:'system', text:'Claude is a little busy -- try the hint again in a few seconds.'});
+      } else {
+        sampleState = 'error';
+      }
+    }
+    busy = false;
+    renderAll();
+  }
+
   function autosize(){
     inputEl.style.height = 'auto';
     inputEl.style.height = Math.min(inputEl.scrollHeight, 110) + 'px';
@@ -3490,6 +3564,7 @@
     if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); sendRepLine(); }
   });
   gradeBtn.addEventListener('click', getGrade);
+  hintBtn.addEventListener('click', getHint);
   nextBtn.addEventListener('click', ()=>{
     goToNextObjection();
   });
