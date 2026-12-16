@@ -233,15 +233,19 @@
   .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 0 8px}
   .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
   .hero-title .accent{color:var(--hero-accent)}
-  .hero-tagline{margin-top:14px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  .tagline-row{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:14px}
+  .hero-tagline{font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  .logout-link-inline{background:transparent;border:none;color:var(--hero-fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0;text-transform:none;letter-spacing:normal;font-weight:400}
   .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em;margin-top:40px}
   .hero-blurb b{color:#fff;display:block}
   @media (max-width:520px){ .hero-blurb{display:none} }
   .plain-title{font-size:1.65rem;margin:0;color:var(--fg);text-transform:none;display:none}
   header.drill-mode .plain-title{display:block}
-  .logout-link{position:absolute;top:80px;right:0;background:transparent;border:none;color:var(--hero-fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0}
-  header.drill-mode .logout-link{color:var(--fg-muted);top:50px}
-  @media (max-width:520px){ .logout-link{top:50px} }
+  /* This button now only serves drill-mode (hero-banner, and the tagline-row logout button inside
+     it, are hidden entirely during a practice round -- see headerBannerEl.hidden in the script).
+     The home-screen logout control is .logout-link-inline above, sitting inline with the tagline. */
+  .logout-link{display:none}
+  header.drill-mode .logout-link{display:block;position:absolute;top:50px;right:0;background:transparent;border:none;color:var(--fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0}
 </style>
 </head>
 <body>
@@ -261,7 +265,10 @@
       </svg>
       <div class="hero-titles">
         <h1 class="hero-title">The Canvassing<br><span class="accent">Objection Drill</span></h1>
-        <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+        <div class="tagline-row">
+          <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+          <button class="logout-link-inline" id="logoutBtnHome" type="button">Log out</button>
+        </div>
       </div>
       <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
     </div>
@@ -1337,6 +1344,7 @@
   const openerSwitch = document.getElementById('openerSwitch');
   const resetBtn = document.getElementById('resetBtn');
   const logoutBtn = document.getElementById('logoutBtn');
+  const logoutBtnHome = document.getElementById('logoutBtnHome');
   const copyBtn = document.getElementById('copyBtn');
   const copyBtnLabel = document.getElementById('copyBtnLabel');
   const headerBannerEl = document.getElementById('headerBanner');
@@ -3869,11 +3877,13 @@
     hardMode[current] = !hardMode[current];
     renderHardModeRow();
   });
-  logoutBtn.addEventListener('click', ()=>{
+  function doLogout(){
     fetch('/api/logout', { method:'POST', credentials:'same-origin' }).catch(()=>{}).then(()=>{
       window.location.href = '/login.html';
     });
-  });
+  }
+  logoutBtn.addEventListener('click', doLogout);
+  if(logoutBtnHome) logoutBtnHome.addEventListener('click', doLogout);
   resetBtn.addEventListener('click', ()=>{
     if(!current) return;
     clearAutoAdvance();
