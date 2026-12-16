@@ -13,6 +13,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { Pool } = require('pg');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -54,6 +55,32 @@ if (pool) {
   }).catch((err) => {
     console.error('[log] failed to ensure conversation_logs table exists:', err && err.stack ? err.stack : err);
   });
+
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `).then(() => {
+    console.log('[auth] users table ready');
+  }).catch((err) => {
+    console.error('[auth] failed to ensure users table exists:', err && err.stack ? err.stack : err);
+  });
+
+  pool.query(`
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      expires_at TIMESTAMPTZ NOT NULL
+    )
+  `).then(() => {
+    console.log('[auth] sessions table ready');
+  }).catch((err) => {
+    console.error('[auth] failed to ensure sessions table exists:', err && err.stack ? err.stack : err);
+  });
 } else {
   console.warn('[log] DATABASE_URL not set -- conversation logging is disabled (gameplay is unaffected).');
 }
@@ -75,7 +102,13 @@ const PORT = process.env.PORT || 3000;
 // A restart resets all counts -- acceptable here, this is abuse protection, not metering.
 const RATE_LIMIT_PER_MINUTE = 20;
 const RATE_LIMIT_PER_HOUR = 200;
-const rateLimitState = new Map(); // ip -> {minuteCount, minuteStart, hourCount, hourStart}
+// Auth endpoints (signup/login) get their own, stricter bucket -- brute-forcing a password or
+// hammering account creation is a different threat than scripted gameplay, and tracking it
+// separately means a rep burning through their 20/min gameplay budget never accidentally locks
+// themselves out of logging back in, and vice versa.
+const AUTH_RATE_LIMIT_PER_MINUTE = 10;
+const AUTH_RATE_LIMIT_PER_HOUR = 100;
+const rateLimitState = new Map(); // "ip|bucket" -> {minuteCount, minuteStart, hourCount, hourStart}
 
 function getClientIp(req) {
   // Render (and any reverse proxy) sits in front of this process, so the real client IP is in
@@ -89,34 +122,130 @@ function getClientIp(req) {
 }
 
 // Returns null if the request is allowed, or a number of seconds to wait if it should be rejected.
-function checkRateLimit(ip) {
+// `bucket` keys the counters independently per use (gameplay vs. auth) so the two never share a
+// budget; `perMinute`/`perHour` default to the original gameplay limits for backward compatibility.
+function checkRateLimit(ip, bucket, perMinute, perHour) {
+  bucket = bucket || 'reply';
+  perMinute = perMinute || RATE_LIMIT_PER_MINUTE;
+  perHour = perHour || RATE_LIMIT_PER_HOUR;
+  const key = ip + '|' + bucket;
   const now = Date.now();
-  let entry = rateLimitState.get(ip);
+  let entry = rateLimitState.get(key);
   if (!entry) {
     entry = { minuteCount: 0, minuteStart: now, hourCount: 0, hourStart: now };
-    rateLimitState.set(ip, entry);
+    rateLimitState.set(key, entry);
   }
   if (now - entry.minuteStart >= 60 * 1000) { entry.minuteStart = now; entry.minuteCount = 0; }
   if (now - entry.hourStart >= 60 * 60 * 1000) { entry.hourStart = now; entry.hourCount = 0; }
 
-  if (entry.minuteCount >= RATE_LIMIT_PER_MINUTE) {
+  if (entry.minuteCount >= perMinute) {
     return Math.ceil((entry.minuteStart + 60 * 1000 - now) / 1000);
   }
-  if (entry.hourCount >= RATE_LIMIT_PER_HOUR) {
+  if (entry.hourCount >= perHour) {
     return Math.ceil((entry.hourStart + 60 * 60 * 1000 - now) / 1000);
   }
   entry.minuteCount++; entry.hourCount++;
   return null;
 }
 
-// Without this, rateLimitState grows forever as new IPs show up over the life of the process.
-// Anything that hasn't made a request in 2+ hours is done being tracked -- sweep every 30 minutes.
+// Without this, rateLimitState grows forever as new IP|bucket pairs show up over the life of the
+// process. Anything that hasn't made a request in 2+ hours is done being tracked -- sweep every
+// 30 minutes.
 setInterval(() => {
   const now = Date.now();
-  for (const [ip, entry] of rateLimitState) {
-    if (now - entry.hourStart >= 2 * 60 * 60 * 1000) { rateLimitState.delete(ip); }
+  for (const [key, entry] of rateLimitState) {
+    if (now - entry.hourStart >= 2 * 60 * 60 * 1000) { rateLimitState.delete(key); }
   }
 }, 30 * 60 * 1000).unref();
+
+// ---- Auth helpers: password hashing + session tokens ----------------------------------------
+// Password hashing uses Node's built-in crypto.scrypt (no new npm dependency, consistent with the
+// "zero npm deps on purpose" design above). Stored format is "saltHex:hashHex" so verification
+// never needs a separate column for the salt.
+const SCRYPT_KEYLEN = 64;
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, SCRYPT_KEYLEN);
+  return salt.toString('hex') + ':' + hash.toString('hex');
+}
+
+function verifyPassword(password, stored) {
+  if (typeof stored !== 'string' || stored.indexOf(':') === -1) return false;
+  const [saltHex, hashHex] = stored.split(':');
+  const salt = Buffer.from(saltHex, 'hex');
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = crypto.scryptSync(password, salt, SCRYPT_KEYLEN);
+  // timingSafeEqual throws if lengths differ -- guard that instead of letting a malformed stored
+  // value crash the request.
+  if (actual.length !== expected.length) return false;
+  return crypto.timingSafeEqual(actual, expected);
+}
+
+const SESSION_COOKIE_NAME = 'rr_session';
+const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
+
+function generateSessionToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+async function createSession(userId) {
+  const token = generateSessionToken();
+  await pool.query(
+    `INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, now() + interval '30 days')`,
+    [token, userId]
+  );
+  return token;
+}
+
+function parseCookies(req) {
+  const header = req.headers['cookie'];
+  const out = {};
+  if (!header) return out;
+  header.split(';').forEach((part) => {
+    const idx = part.indexOf('=');
+    if (idx === -1) return;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) out[key] = decodeURIComponent(val);
+  });
+  return out;
+}
+
+function sessionCookieHeader(token, maxAgeSeconds) {
+  // httpOnly so client-side JS (and anything it loads) can never read the token; Secure + SameSite=Lax
+  // is the standard baseline for a same-site session cookie served over HTTPS (Render terminates TLS
+  // in front of this process).
+  return SESSION_COOKIE_NAME + '=' + token + '; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=' + maxAgeSeconds;
+}
+
+function clearSessionCookieHeader() {
+  return SESSION_COOKIE_NAME + '=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0';
+}
+
+// Resolves the request's session cookie to {userId, email} or null. Expired/unknown tokens (and
+// anything when logging isn't configured, since there's no users/sessions table without a DB)
+// resolve to null rather than throwing, so callers can treat "not logged in" uniformly.
+async function getSessionUser(req) {
+  if (!pool) return null;
+  const cookies = parseCookies(req);
+  const token = cookies[SESSION_COOKIE_NAME];
+  if (!token) return null;
+  try {
+    const result = await pool.query(
+      `SELECT u.id, u.email FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token = $1 AND s.expires_at > now()`,
+      [token]
+    );
+    return result.rows[0] ? { id: result.rows[0].id, email: result.rows[0].email } : null;
+  } catch (err) {
+    console.error('[auth] session lookup failed:', err && err.stack ? err.stack : err);
+    return null;
+  }
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -159,11 +288,22 @@ async function handleReply(req, res) {
   // Rate-limit check first, before even reading the body -- a blocked request should cost this
   // server (and the Anthropic API) as little as possible.
   const ip = getClientIp(req);
-  const retryAfterSeconds = checkRateLimit(ip);
+  const retryAfterSeconds = checkRateLimit(ip, 'reply');
   if (retryAfterSeconds !== null) {
     console.warn('[reply] rate limit hit for ' + ip + ', retry after ' + retryAfterSeconds + 's');
     res.setHeader('Retry-After', String(retryAfterSeconds));
     return sendJson(res, 429, { error: 'Too many requests -- please slow down and try again in a few seconds.' });
+  }
+
+  // Defense in depth on top of the rate limit above: once accounts exist, this endpoint also
+  // requires a logged-in session, same as index.html itself. If pool isn't configured there's no
+  // way to check sessions (local dev without Postgres) -- fail open there, same reasoning as
+  // serveStatic's gate.
+  if (pool) {
+    const user = await getSessionUser(req);
+    if (!user) {
+      return sendJson(res, 401, { error: 'Please log in to use this.' });
+    }
   }
 
   let parsed;
@@ -393,9 +533,130 @@ async function handleLog(req, res) {
   }
 }
 
-function serveStatic(req, res) {
+async function handleSignup(req, res) {
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'auth', AUTH_RATE_LIMIT_PER_MINUTE, AUTH_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many attempts -- please wait a bit and try again.' });
+  }
+  if (!pool) {
+    return sendJson(res, 500, { error: 'Accounts are not configured on this server yet (no DATABASE_URL).' });
+  }
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 10 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, 400, { error: 'Invalid JSON request body' });
+  }
+
+  const email = typeof parsed.email === 'string' ? parsed.email.trim().toLowerCase() : '';
+  const password = typeof parsed.password === 'string' ? parsed.password : '';
+  if (!email || !EMAIL_RE.test(email)) {
+    return sendJson(res, 400, { error: 'Please enter a valid email address.' });
+  }
+  if (password.length < 8) {
+    return sendJson(res, 400, { error: 'Password must be at least 8 characters.' });
+  }
+
+  try {
+    const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
+    if (existing.rows.length) {
+      // Same generic message as a login failure would give for a wrong password -- don't let
+      // signup be used to enumerate which emails already have accounts.
+      return sendJson(res, 400, { error: 'Could not create that account. Try logging in instead.' });
+    }
+    const passwordHash = hashPassword(password);
+    const inserted = await pool.query(
+      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id',
+      [email, passwordHash]
+    );
+    const token = await createSession(inserted.rows[0].id);
+    res.setHeader('Set-Cookie', sessionCookieHeader(token, SESSION_TTL_SECONDS));
+    sendJson(res, 200, { ok: true, email });
+  } catch (err) {
+    console.error('[auth] signup failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error creating your account.' });
+  }
+}
+
+async function handleLogin(req, res) {
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'auth', AUTH_RATE_LIMIT_PER_MINUTE, AUTH_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many attempts -- please wait a bit and try again.' });
+  }
+  if (!pool) {
+    return sendJson(res, 500, { error: 'Accounts are not configured on this server yet (no DATABASE_URL).' });
+  }
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 10 * 1024);
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, 400, { error: 'Invalid JSON request body' });
+  }
+
+  const email = typeof parsed.email === 'string' ? parsed.email.trim().toLowerCase() : '';
+  const password = typeof parsed.password === 'string' ? parsed.password : '';
+  const GENERIC_ERROR = 'Email or password is incorrect.';
+  if (!email || !password) {
+    return sendJson(res, 400, { error: GENERIC_ERROR });
+  }
+
+  try {
+    const result = await pool.query('SELECT id, password_hash FROM users WHERE email = $1', [email]);
+    const user = result.rows[0];
+    // Same generic error whether the email doesn't exist or the password is wrong -- never reveal
+    // which one it was.
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return sendJson(res, 400, { error: GENERIC_ERROR });
+    }
+    const token = await createSession(user.id);
+    res.setHeader('Set-Cookie', sessionCookieHeader(token, SESSION_TTL_SECONDS));
+    sendJson(res, 200, { ok: true, email });
+  } catch (err) {
+    console.error('[auth] login failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error logging you in.' });
+  }
+}
+
+async function handleLogout(req, res) {
+  const cookies = parseCookies(req);
+  const token = cookies[SESSION_COOKIE_NAME];
+  if (token && pool) {
+    try {
+      await pool.query('DELETE FROM sessions WHERE token = $1', [token]);
+    } catch (err) {
+      console.error('[auth] logout session delete failed:', err && err.stack ? err.stack : err);
+    }
+  }
+  res.setHeader('Set-Cookie', clearSessionCookieHeader());
+  sendJson(res, 200, { ok: true });
+}
+
+async function serveStatic(req, res) {
   let urlPath = decodeURIComponent(req.url.split('?')[0]);
   if (urlPath === '/') urlPath = '/index.html';
+
+  // Gate the real app behind a valid session. This is the actual IP-protection mechanism: the
+  // full grading rubric and game logic live in plain JS inside index.html (see the file header),
+  // so a login *page* alone means nothing if an unauthenticated request can still just load
+  // index.html directly. An anonymous request for '/' or '/index.html' gets the content-free
+  // login page instead; only a valid rr_session cookie unlocks the real file. Everything else
+  // (avatars, login.html itself) stays ungated. If pool isn't configured (no DATABASE_URL -- e.g.
+  // local dev without Postgres wired up) there's no way to check sessions at all, so this fails
+  // open rather than locking everyone out of a dev environment that was never going to have auth.
+  if (urlPath === '/index.html' && pool) {
+    const user = await getSessionUser(req);
+    if (!user) {
+      urlPath = '/login.html';
+    }
+  }
 
   // Resolve against PUBLIC_DIR and make sure we never escape it (no ../ traversal).
   const filePath = path.normalize(path.join(PUBLIC_DIR, urlPath));
@@ -432,8 +693,23 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && req.url.startsWith('/api/log-query')) {
     return handleLogQuery(req, res);
   }
+  if (req.method === 'POST' && req.url === '/api/signup') {
+    return handleSignup(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/login') {
+    return handleLogin(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/logout') {
+    return handleLogout(req, res);
+  }
   if (req.method === 'GET') {
-    return serveStatic(req, res);
+    return serveStatic(req, res).catch((err) => {
+      console.error('[static] serveStatic failed:', err && err.stack ? err.stack : err);
+      if (!res.headersSent) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Server error');
+      }
+    });
   }
   res.writeHead(404);
   res.end('Not found');
