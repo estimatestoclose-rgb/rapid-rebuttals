@@ -3,9 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Rapid Rebuttals &ndash; Practice Real Sales Objections</title>
-<meta name="description" content="Rapid Rebuttals is a practice tool for door-to-door canvassers and in-home closers. Rehearse real objections against an AI homeowner, get graded, and build real reps before you're on a porch.">
-<link rel="canonical" href="https://rapidrebuttals.com/">
+<title>Log in or sign up &ndash; Rapid Rebuttals</title>
+<meta name="description" content="Log in or create a free Rapid Rebuttals account.">
+<link rel="canonical" href="https://rapidrebuttals.com/login.html">
+<meta name="robots" content="noindex">
+<!-- This page is the auth form only now -- the marketing pitch lives on the real homepage,
+     landing.html, per the 2026-12-16 landing-page split (login.html was previously doing double
+     duty as both, which is exactly what that review flagged). -->
+
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230b1830'/%3E%3Ctext x='12' y='17' font-family='Arial,Helvetica,sans-serif' font-weight='700' font-size='12' fill='%235b9bff' text-anchor='middle'%3ERR%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -29,12 +34,7 @@
   .hero-tagline{margin-top:10px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
 
   main{flex:1;display:flex;flex-direction:column;align-items:center;padding:28px 16px 40px}
-  .pitch{width:100%;max-width:380px;margin-bottom:22px;text-align:center}
-  .pitch h1{font-size:1.15rem;margin:0 0 8px;color:var(--fg);font-family:"Oswald","Space Grotesk",sans-serif;font-weight:600}
-  .pitch p{font-size:0.86rem;color:var(--fg-muted);line-height:1.5;margin:0 0 14px}
-  .pitch ul{list-style:none;margin:0;padding:0;text-align:left;display:inline-block}
-  .pitch li{font-size:0.84rem;color:var(--fg);line-height:1.6;padding-left:22px;position:relative}
-  .pitch li::before{content:"\2713";position:absolute;left:0;color:var(--accent);font-weight:700}
+  .back-link{font-size:0.8rem;color:var(--fg-muted);text-decoration:underline;margin-bottom:16px;display:block;width:100%;max-width:380px}
   .auth-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:22px 20px;box-shadow:0 1px 2px rgba(22,35,58,0.04)}
   .site-footer{margin-top:22px;font-size:0.72rem;color:var(--fg-muted);text-align:center}
   .site-footer a{color:var(--fg-muted);text-decoration:underline}
@@ -56,10 +56,6 @@
   .hint button{background:none;border:none;color:var(--accent);font-size:inherit;font-family:inherit;font-weight:700;cursor:pointer;padding:0;text-decoration:underline}
   .forgot-link{background:none;border:none;color:var(--accent);font-size:0.76rem;font-family:"Barlow",sans-serif;cursor:pointer;padding:0;margin:-6px 0 14px;display:block;text-align:right;width:100%}
   .field-hint{font-size:0.72rem;color:var(--fg-muted);margin-top:6px}
-  .cta-btn{width:100%;max-width:380px;background:var(--hero-2);color:#fff;border:none;border-radius:999px;padding:14px 0;font-weight:700;font-size:0.95rem;cursor:pointer;font-family:"Barlow",sans-serif;margin-bottom:22px;box-shadow:0 2px 10px rgba(28,79,192,0.3)}
-  .objection-chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:14px}
-  .objection-chips span{background:var(--bg);border:1px solid var(--border);border-radius:999px;padding:5px 12px;font-size:0.72rem;color:var(--fg-muted)}
-  .industries{font-size:0.78rem;color:var(--fg-muted);margin-top:10px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -72,22 +68,7 @@
 <div class="camo-strip"></div>
 
 <main class="gutter">
-  <div class="pitch">
-    <h1>Practice objections. Walk in ready.</h1>
-    <p>Rapid Rebuttals puts you in a live roleplay against an AI homeowner so you can rehearse real door-to-door and in-home objections before you're standing in front of one.</p>
-    <ul>
-      <li>Practice real objections against an AI that talks back</li>
-      <li>Get graded live and see exactly where a conversation stalled</li>
-      <li>Available any time &mdash; no partner or manager needed to drill with</li>
-    </ul>
-    <div class="industries">Built for door-to-door and in-home sales teams &mdash; solar, pest control, roofing, security, and home services.</div>
-    <div class="objection-chips">
-      <span>"Can't afford it right now"</span>
-      <span>"Already have a quote"</span>
-      <span>"Not interested"</span>
-    </div>
-  </div>
-  <button type="button" class="cta-btn" id="ctaStart">Start practicing free &rarr;</button>
+  <a class="back-link" href="/">&larr; Back to Rapid Rebuttals</a>
   <div class="auth-card">
     <div class="tabs">
       <button type="button" class="tab-btn" id="tabLogin">Log in</button>
@@ -118,7 +99,9 @@
 
 <script>
 (function(){
-  var mode = 'signup'; // 'login', 'signup', or 'forgot' -- default to signup: new visitors need the nudge, returning users know where to click
+  // Default to signup -- new visitors need the nudge, returning users know where to click -- but
+  // respect ?mode=login so a "Log in" link from the homepage can land on the right tab directly.
+  var mode = (new URLSearchParams(window.location.search).get('mode') === 'login') ? 'login' : 'signup';
   var tabLogin = document.getElementById('tabLogin');
   var tabSignup = document.getElementById('tabSignup');
   var form = document.getElementById('authForm');
@@ -132,7 +115,6 @@
   var passwordField = document.getElementById('passwordField');
   var pwHint = document.getElementById('pwHint');
   var forgotLink = document.getElementById('forgotLink');
-  var ctaStart = document.getElementById('ctaStart');
 
   function setMode(next){
     mode = next;
@@ -175,10 +157,6 @@
   tabSignup.addEventListener('click', function(){ setMode('signup'); });
   hintSwitch.addEventListener('click', function(){ setMode(mode === 'login' ? 'signup' : 'login'); });
   forgotLink.addEventListener('click', function(){ setMode(mode === 'forgot' ? 'login' : 'forgot'); });
-  ctaStart.addEventListener('click', function(){
-    setMode('signup');
-    document.getElementById('emailInput').focus();
-  });
   setMode(mode);
 
   form.addEventListener('submit', function(e){
