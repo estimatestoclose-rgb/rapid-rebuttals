@@ -65,6 +65,18 @@
   .demo-wrap p{font-size:0.88rem;color:var(--fg);margin:0 0 12px;font-weight:600}
   .demo-error{font-size:0.78rem;color:var(--danger);text-align:center;margin-top:8px}
 
+  /* Added 2026-12-16 per Martin (real phone use): the demo previously had no way to actually win
+     (see server.js's DEMO_RULES comment), so there was nothing to celebrate. Now that a genuinely
+     earned reply can resolve, give that moment real visual payoff -- confetti (ported straight from
+     the logged-in app's burstConfetti(), same palette) plus a rubber-stamp-style "BOOKED!" decal
+     that pops over the demo card itself. */
+  .demo-card{position:relative}
+  .confetti-layer{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:999}
+  .confetti-piece{position:absolute;top:-20px;width:8px;height:14px;opacity:0.95;border-radius:2px;animation-name:confetti-fall;animation-timing-function:ease-in;animation-fill-mode:forwards}
+  @keyframes confetti-fall{0%{transform:translate(0,0) rotate(0deg);opacity:1}100%{transform:translate(var(--drift),108vh) rotate(var(--rot));opacity:0.25}}
+  .win-stamp{position:absolute;top:38%;left:50%;z-index:5;border:4px solid var(--danger);color:var(--danger);font-family:"Oswald","Space Grotesk",sans-serif;font-weight:700;font-size:1.3rem;letter-spacing:.06em;text-transform:uppercase;padding:8px 18px;border-radius:8px;background:rgba(255,255,255,0.88);pointer-events:none;transform:translate(-50%,-50%) rotate(-10deg) scale(0);animation:stamp-pop 0.45s cubic-bezier(.17,.89,.32,1.49) forwards}
+  @keyframes stamp-pop{0%{transform:translate(-50%,-50%) rotate(-10deg) scale(0);opacity:0}60%{transform:translate(-50%,-50%) rotate(-10deg) scale(1.15);opacity:1}100%{transform:translate(-50%,-50%) rotate(-10deg) scale(1);opacity:1}}
+
   .site-footer{margin-top:26px;font-size:0.72rem;color:var(--fg-muted);text-align:center}
   .site-footer a{color:var(--fg-muted);text-decoration:underline}
 </style>
@@ -99,13 +111,13 @@
 
   <a class="cta-btn" href="/login.html">Start practicing free &rarr;</a>
 
-  <div class="demo-card">
+  <div class="demo-card" id="demoCard">
     <div class="demo-head">
       <h2>Try it right now &mdash; no account needed</h2>
-      <p>You just knocked. The homeowner isn't interested. Change their mind.</p>
+      <p>You just knocked. They already have a quote from someone else. Turn it into a second look.</p>
     </div>
     <div class="demo-log" id="demoLog">
-      <div class="bubble homeowner">Sorry, I'm really not interested.</div>
+      <div class="bubble homeowner">Oh &mdash; we just had someone else out here for an estimate already.</div>
     </div>
     <div id="demoComposerWrap">
       <div class="demo-composer">
@@ -116,7 +128,7 @@
       <div class="demo-error" id="demoError" hidden></div>
     </div>
     <div id="demoWrap" class="demo-wrap" hidden>
-      <p>That's the 3-line demo. Real rounds go further &mdash; with grading, coaching, and a full set of objections.</p>
+      <p id="demoWrapText">That's the 3-line demo. Real rounds go further &mdash; with grading, coaching, and a full set of objections.</p>
       <a class="cta-btn" style="margin:0" href="/login.html">Start practicing free &rarr;</a>
     </div>
   </div>
@@ -129,10 +141,11 @@
 <script>
 (function(){
   var MAX_TURNS = 3;
-  var transcript = [{ who: 'homeowner', text: "Sorry, I'm really not interested." }];
+  var transcript = [{ who: 'homeowner', text: "Oh -- we just had someone else out here for an estimate already." }];
   var turnCount = 0;
   var ended = false;
 
+  var demoCard = document.getElementById('demoCard');
   var demoLog = document.getElementById('demoLog');
   var demoInput = document.getElementById('demoInput');
   var demoSend = document.getElementById('demoSend');
@@ -140,6 +153,7 @@
   var demoError = document.getElementById('demoError');
   var demoComposerWrap = document.getElementById('demoComposerWrap');
   var demoWrap = document.getElementById('demoWrap');
+  var demoWrapText = document.getElementById('demoWrapText');
 
   function addBubble(who, text){
     var div = document.createElement('div');
@@ -155,9 +169,42 @@
     demoSend.textContent = busy ? '...' : 'Send';
   }
 
-  function endDemo(){
+  // Ported from the logged-in app's burstConfetti() in public/index.html -- same palette, same
+  // mechanic -- so a win on the landing-page demo feels like the same product, not a cheaper copy.
+  function burstConfetti(){
+    var colors = ['#ff6a13','#e23d1f','#ffcc00','#34c759','#00c7be','#007aff','#5856d6','#ff2d55','#f472b6','#60a5fa','#a3e635'];
+    var container = document.createElement('div');
+    container.className = 'confetti-layer';
+    document.body.appendChild(container);
+    var count = 60;
+    for (var i = 0; i < count; i++) {
+      var piece = document.createElement('span');
+      piece.className = 'confetti-piece';
+      piece.style.left = (Math.random() * 100) + 'vw';
+      piece.style.background = colors[Math.floor(Math.random() * colors.length)];
+      piece.style.setProperty('--drift', (Math.random() * 140 - 70) + 'px');
+      piece.style.setProperty('--rot', (Math.random() * 520 - 260) + 'deg');
+      piece.style.animationDuration = (1.6 + Math.random() * 1.1) + 's';
+      piece.style.animationDelay = (Math.random() * 0.3) + 's';
+      container.appendChild(piece);
+    }
+    setTimeout(function(){ container.remove(); }, 3200);
+  }
+
+  function showWinStamp(){
+    var stamp = document.createElement('div');
+    stamp.className = 'win-stamp';
+    stamp.textContent = 'Booked!';
+    demoCard.appendChild(stamp);
+    setTimeout(function(){ stamp.remove(); }, 2600);
+  }
+
+  function endDemo(won){
     ended = true;
     demoComposerWrap.hidden = true;
+    demoWrapText.textContent = won
+      ? "Booked! That's exactly how a no-pressure second opinion gets you in the door. Real rounds go further \u2014 with grading, coaching, and a full set of objections."
+      : "That's the 3-line demo. Real rounds go further \u2014 with grading, coaching, and a full set of objections.";
     demoWrap.hidden = false;
   }
 
@@ -190,9 +237,19 @@
       addBubble('homeowner', reply);
       transcript.push({ who: 'homeowner', text: reply });
 
+      var statusMatch = text.match(/STATUS:\s*(RESOLVED|SOFTENING|HOLDING)/i);
+      var resolved = !!statusMatch && /resolved/i.test(statusMatch[1]);
+
+      if (resolved) {
+        burstConfetti();
+        showWinStamp();
+        endDemo(true);
+        return;
+      }
+
       turnCount++;
       if (turnCount >= MAX_TURNS) {
-        endDemo();
+        endDemo(false);
       } else {
         demoTurns.textContent = 'Line ' + (turnCount + 1) + ' of ' + MAX_TURNS;
       }
