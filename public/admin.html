@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Admin -- Rapid Rebuttals</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230b1830' d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26Z'%3E%3C/path%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#eef3fa; --surface:#ffffff; --border:#dbe6f2; --fg:#16233a; --fg-muted:#64758c;
+    --accent:#2f6fed; --accent-fg:#ffffff; --danger:#e23d1f;
+    --hero-1:#0b1830; --hero-2:#1c4fc0; --hero-accent:#5b9bff; --hero-fg-muted:#aec3ea;
+    color-scheme: light;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;min-height:100vh}
+  .gutter{padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px))}
+  .camo-strip{height:4px;background-color:var(--border)}
+  header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2))}
+  .header-inner{padding-block:18px;max-width:900px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  .hero-title{margin:0;font-size:1.15rem;color:#fff;text-transform:uppercase;font-family:"Oswald",sans-serif;font-weight:700;letter-spacing:.02em}
+  .hero-title .accent{color:var(--hero-accent)}
+  .back-link{color:var(--hero-fg-muted);font-size:0.78rem;text-decoration:none;font-weight:600}
+
+  main{max-width:900px;margin:0 auto;padding:22px 16px 60px}
+  h2{font-family:"Oswald",sans-serif;font-size:1rem;font-weight:700;margin:28px 0 12px}
+  h2:first-child{margin-top:0}
+
+  .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+  .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+  .stat-card .label{font-size:0.7rem;color:var(--fg-muted);text-transform:uppercase;letter-spacing:.02em;font-weight:700}
+  .stat-card .value{font-size:1.5rem;font-weight:700;font-family:"Oswald",sans-serif;margin-top:4px}
+
+  table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;font-size:0.82rem}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border)}
+  th{background:var(--bg);font-size:0.7rem;text-transform:uppercase;letter-spacing:.02em;color:var(--fg-muted)}
+  tr:last-child td{border-bottom:none}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:0.78rem}
+  .admin-badge{display:inline-block;background:#eaf2ff;color:var(--accent);font-size:0.68rem;font-weight:700;border-radius:999px;padding:2px 8px;margin-left:6px}
+
+  .error-box{background:#fdecea;border:1px solid #f6c6bf;color:var(--danger);font-size:0.85rem;border-radius:10px;padding:12px 14px}
+  .loading{color:var(--fg-muted);font-size:0.85rem}
+</style>
+</head>
+<body>
+<header class="gutter">
+  <div class="header-inner">
+    <h1 class="hero-title">Rapid <span class="accent">Rebuttals</span> -- Admin</h1>
+    <a class="back-link" href="/">&larr; Back to app</a>
+  </div>
+</header>
+<div class="camo-strip"></div>
+
+<main class="gutter" id="content">
+  <div class="loading">Loading...</div>
+</main>
+
+<script>
+(function(){
+  var content = document.getElementById('content');
+
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function fmtDate(s){
+    if (!s) return '--';
+    var d = new Date(s);
+    return isNaN(d) ? '--' : d.toLocaleString();
+  }
+
+  Promise.all([
+    fetch('/api/admin/summary', { credentials: 'same-origin' }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, status:r.status, data:d}; }); }),
+    fetch('/api/admin/users', { credentials: 'same-origin' }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, status:r.status, data:d}; }); })
+  ]).then(function(results){
+    var summaryRes = results[0], usersRes = results[1];
+    if (!summaryRes.ok || !usersRes.ok) {
+      var err = (summaryRes.data && summaryRes.data.error) || (usersRes.data && usersRes.data.error) || 'Not authorized.';
+      content.innerHTML = '<div class="error-box">' + esc(err) + '</div>';
+      return;
+    }
+    var s = summaryRes.data;
+    var users = usersRes.data.users || [];
+
+    var outcomeRows = (s.totalsByOutcome || []).map(function(r){ return '<tr><td>' + esc(r.outcome || '(none)') + '</td><td>' + esc(r.n) + '</td></tr>'; }).join('');
+    var gradeRows = (s.totalsByGrade || []).map(function(r){ return '<tr><td>' + esc(r.grade_color) + '</td><td>' + esc(r.n) + '</td></tr>'; }).join('');
+    var userRows = users.map(function(u){
+      return '<tr><td class="mono">' + esc(u.email) + (u.is_admin ? '<span class="admin-badge">ADMIN</span>' : '') + '</td>'
+        + '<td>' + fmtDate(u.created_at) + '</td>'
+        + '<td>' + fmtDate(u.last_login) + '</td></tr>';
+    }).join('');
+
+    content.innerHTML =
+      '<h2>Overview</h2>' +
+      '<div class="stat-grid">' +
+        '<div class="stat-card"><div class="label">Total users</div><div class="value">' + esc(s.totalUsers) + '</div></div>' +
+        '<div class="stat-card"><div class="label">Signups, last 7 days</div><div class="value">' + esc(s.signupsLast7Days) + '</div></div>' +
+      '</div>' +
+      '<h2>Practice rounds by outcome</h2>' +
+      '<table><thead><tr><th>Outcome</th><th>Count</th></tr></thead><tbody>' + (outcomeRows || '<tr><td colspan="2">No data yet.</td></tr>') + '</tbody></table>' +
+      '<h2>Practice rounds by grade</h2>' +
+      '<table><thead><tr><th>Grade</th><th>Count</th></tr></thead><tbody>' + (gradeRows || '<tr><td colspan="2">No data yet.</td></tr>') + '</tbody></table>' +
+      '<h2>Users (' + users.length + ')</h2>' +
+      '<table><thead><tr><th>Email</th><th>Signed up</th><th>Last login</th></tr></thead><tbody>' + (userRows || '<tr><td colspan="3">No users yet.</td></tr>') + '</tbody></table>';
+  }).catch(function(){
+    content.innerHTML = '<div class="error-box">Could not reach the server. Check your connection and try again.</div>';
+  });
+})();
+</script>
+</body>
+</html>

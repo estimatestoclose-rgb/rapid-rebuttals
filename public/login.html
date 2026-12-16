@@ -43,7 +43,9 @@
   .submit-btn:disabled{opacity:0.6;cursor:default}
 
   .error-box{background:#fdecea;border:1px solid #f6c6bf;color:var(--danger);font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
+  .success-box{background:#eaf7ee;border:1px solid #c3e8cf;color:#1e7a3d;font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
   .hint{font-size:0.72rem;color:var(--fg-muted);margin-top:14px;line-height:1.4;text-align:center}
+  .forgot-link{background:none;border:none;color:var(--accent);font-size:0.76rem;font-family:"Barlow",sans-serif;cursor:pointer;padding:0;margin:-6px 0 14px;display:block;text-align:right;width:100%}
 </style>
 </head>
 <body>
@@ -63,16 +65,18 @@
     </div>
 
     <div class="error-box" id="errorBox" hidden></div>
+    <div class="success-box" id="successBox" hidden></div>
 
     <form id="authForm" autocomplete="on">
       <div class="field">
         <label for="emailInput">Email</label>
         <input type="email" id="emailInput" name="email" autocomplete="username" required>
       </div>
-      <div class="field">
+      <div class="field" id="passwordField">
         <label for="passwordInput">Password</label>
         <input type="password" id="passwordInput" name="password" autocomplete="current-password" required>
       </div>
+      <button type="button" class="forgot-link" id="forgotLink">Forgot password?</button>
       <button type="submit" class="submit-btn" id="submitBtn">Log in</button>
     </form>
 
@@ -82,35 +86,78 @@
 
 <script>
 (function(){
-  var mode = 'login'; // or 'signup'
+  var mode = 'login'; // 'login', 'signup', or 'forgot'
   var tabLogin = document.getElementById('tabLogin');
   var tabSignup = document.getElementById('tabSignup');
   var form = document.getElementById('authForm');
   var submitBtn = document.getElementById('submitBtn');
   var errorBox = document.getElementById('errorBox');
+  var successBox = document.getElementById('successBox');
   var modeHint = document.getElementById('modeHint');
   var passwordInput = document.getElementById('passwordInput');
+  var passwordField = document.getElementById('passwordField');
+  var forgotLink = document.getElementById('forgotLink');
 
   function setMode(next){
     mode = next;
+    errorBox.hidden = true;
+    successBox.hidden = true;
+    form.hidden = false;
+    if (mode === 'forgot') {
+      tabLogin.classList.remove('active');
+      tabSignup.classList.remove('active');
+      passwordField.hidden = true;
+      passwordInput.required = false;
+      submitBtn.textContent = 'Send reset link';
+      forgotLink.textContent = 'Back to log in';
+      modeHint.textContent = 'We\'ll email a reset link if that address has an account.';
+      return;
+    }
     tabLogin.classList.toggle('active', mode === 'login');
     tabSignup.classList.toggle('active', mode === 'signup');
+    passwordField.hidden = false;
+    passwordInput.required = true;
+    forgotLink.textContent = 'Forgot password?';
     submitBtn.textContent = mode === 'login' ? 'Log in' : 'Create account';
     passwordInput.setAttribute('autocomplete', mode === 'login' ? 'current-password' : 'new-password');
     modeHint.textContent = mode === 'login'
       ? 'Need an account? Use the Sign up tab above -- passwords need at least 8 characters.'
       : 'Already have an account? Use the Log in tab above.';
-    errorBox.hidden = true;
   }
 
   tabLogin.addEventListener('click', function(){ setMode('login'); });
   tabSignup.addEventListener('click', function(){ setMode('signup'); });
+  forgotLink.addEventListener('click', function(){ setMode(mode === 'forgot' ? 'login' : 'forgot'); });
 
   form.addEventListener('submit', function(e){
     e.preventDefault();
     errorBox.hidden = true;
+    successBox.hidden = true;
     var email = document.getElementById('emailInput').value.trim();
     var password = passwordInput.value;
+
+    if (mode === 'forgot') {
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Sending...';
+      fetch('/api/request-password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ email: email })
+      }).then(function(res){ return res.json(); }).then(function(data){
+        successBox.textContent = (data && data.message) || 'If that email has an account, a reset link is on its way.';
+        successBox.hidden = false;
+        form.hidden = true;
+      }).catch(function(){
+        errorBox.textContent = 'Could not reach the server. Check your connection and try again.';
+        errorBox.hidden = false;
+      }).then(function(){
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Send reset link';
+      });
+      return;
+    }
+
     if (mode === 'signup' && password.length < 8) {
       errorBox.textContent = 'Password must be at least 8 characters.';
       errorBox.hidden = false;
