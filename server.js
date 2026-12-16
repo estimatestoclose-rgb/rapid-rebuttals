@@ -1140,3 +1140,27 @@ server.listen(PORT, () => {
     console.warn('WARNING: ANTHROPIC_API_KEY is not set -- live replies will fail until it is.');
   }
 });
+
+// Graceful shutdown on deploy cutover. Render's free tier does a hard stop/start on deploy -- without
+// this, a request that's already in flight (most importantly a live /api/reply or /api/demo-reply call
+// out to Anthropic, which can easily take a few seconds) gets yanked out from under it the instant the
+// new process takes over, which surfaces to the rep as a bare "fetch failed" / 500. Found live
+// 2026-12-16: a d2cb67d deploy went live at 10:18am, and Martin's fiancee hit exactly that error at
+// 10:18:12am while mid-round. On SIGTERM, stop accepting new connections and let whatever's already in
+// flight finish on its own before the process actually exits, instead of exiting immediately.
+function gracefulShutdown(signal) {
+  console.log('[shutdown] received ' + signal + ', draining in-flight requests before exit...');
+  server.close(() => {
+    console.log('[shutdown] all connections closed, exiting.');
+    process.exit(0);
+  });
+  // Render sends SIGTERM and then waits a bounded amount of time before SIGKILL-ing the process
+  // regardless -- cap how long we wait for in-flight requests so a request that somehow never
+  // finishes can't hang the shutdown forever; 25s comfortably covers even a slow Anthropic call.
+  setTimeout(() => {
+    console.warn('[shutdown] timed out waiting for in-flight requests, forcing exit.');
+    process.exit(1);
+  }, 25000).unref();
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
