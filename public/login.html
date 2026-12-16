@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Log in -- Rapid Rebuttals</title>
+<meta name="description" content="Log in to Rapid Rebuttals.">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230b1830' d='M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26Z'%3E%3C/path%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#eef3fa; --surface:#ffffff; --border:#dbe6f2; --fg:#16233a; --fg-muted:#64758c;
+    --accent:#2f6fed; --accent-fg:#ffffff; --danger:#e23d1f;
+    --hero-1:#0b1830; --hero-2:#1c4fc0; --hero-accent:#5b9bff; --hero-fg-muted:#aec3ea;
+    color-scheme: light;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none !important}
+  body{margin:0;background:var(--bg);color:var(--fg);font-family:"Barlow",Inter,system-ui,sans-serif;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+  .gutter{padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px))}
+  .camo-strip{height:4px;flex:0 0 auto;background-color:var(--border)}
+  header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2));position:relative;overflow:hidden}
+  .header-inner{padding-block:22px 20px;max-width:420px;margin:0 auto;position:relative;z-index:1;text-align:center}
+  .hero-title{margin:0;font-size:1.3rem;line-height:1.3;color:#fff;text-transform:uppercase;font-family:"Oswald","Space Grotesk",sans-serif;font-weight:700;letter-spacing:.02em}
+  .hero-title .accent{color:var(--hero-accent)}
+  .hero-tagline{margin-top:10px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+
+  main{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:28px 16px 40px}
+  .auth-card{width:100%;max-width:380px;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:22px 20px;box-shadow:0 1px 2px rgba(22,35,58,0.04)}
+  .tabs{display:flex;gap:6px;background:var(--bg);border-radius:999px;padding:4px;margin-bottom:18px}
+  .tab-btn{flex:1;border:none;background:transparent;color:var(--fg-muted);font-weight:700;font-size:0.84rem;font-family:"Barlow",sans-serif;padding:8px 0;border-radius:999px;cursor:pointer}
+  .tab-btn.active{background:var(--surface);color:var(--accent);box-shadow:0 1px 2px rgba(22,35,58,0.08)}
+
+  .field{margin-bottom:14px}
+  .field label{display:block;font-size:0.76rem;font-weight:700;color:var(--fg-muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.02em}
+  .field input{width:100%;border:1.5px solid var(--border);border-radius:10px;padding:11px 12px;font-size:0.95rem;font-family:inherit;color:var(--fg);background:var(--surface)}
+  .field input:focus{outline:none;border-color:var(--accent)}
+
+  .submit-btn{width:100%;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:13px 0;font-weight:700;font-size:0.9rem;cursor:pointer;font-family:"Barlow",sans-serif;margin-top:4px}
+  .submit-btn:disabled{opacity:0.6;cursor:default}
+
+  .error-box{background:#fdecea;border:1px solid #f6c6bf;color:var(--danger);font-size:0.8rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
+  .hint{font-size:0.72rem;color:var(--fg-muted);margin-top:14px;line-height:1.4;text-align:center}
+</style>
+</head>
+<body>
+<header class="gutter">
+  <div class="header-inner">
+    <h1 class="hero-title">Rapid <span class="accent">Rebuttals</span></h1>
+    <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+  </div>
+</header>
+<div class="camo-strip"></div>
+
+<main class="gutter">
+  <div class="auth-card">
+    <div class="tabs">
+      <button type="button" class="tab-btn active" id="tabLogin">Log in</button>
+      <button type="button" class="tab-btn" id="tabSignup">Sign up</button>
+    </div>
+
+    <div class="error-box" id="errorBox" hidden></div>
+
+    <form id="authForm" autocomplete="on">
+      <div class="field">
+        <label for="emailInput">Email</label>
+        <input type="email" id="emailInput" name="email" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label for="passwordInput">Password</label>
+        <input type="password" id="passwordInput" name="password" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="submit-btn" id="submitBtn">Log in</button>
+    </form>
+
+    <div class="hint" id="modeHint">Need an account? Use the Sign up tab above -- passwords need at least 8 characters.</div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var mode = 'login'; // or 'signup'
+  var tabLogin = document.getElementById('tabLogin');
+  var tabSignup = document.getElementById('tabSignup');
+  var form = document.getElementById('authForm');
+  var submitBtn = document.getElementById('submitBtn');
+  var errorBox = document.getElementById('errorBox');
+  var modeHint = document.getElementById('modeHint');
+  var passwordInput = document.getElementById('passwordInput');
+
+  function setMode(next){
+    mode = next;
+    tabLogin.classList.toggle('active', mode === 'login');
+    tabSignup.classList.toggle('active', mode === 'signup');
+    submitBtn.textContent = mode === 'login' ? 'Log in' : 'Create account';
+    passwordInput.setAttribute('autocomplete', mode === 'login' ? 'current-password' : 'new-password');
+    modeHint.textContent = mode === 'login'
+      ? 'Need an account? Use the Sign up tab above -- passwords need at least 8 characters.'
+      : 'Already have an account? Use the Log in tab above.';
+    errorBox.hidden = true;
+  }
+
+  tabLogin.addEventListener('click', function(){ setMode('login'); });
+  tabSignup.addEventListener('click', function(){ setMode('signup'); });
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    errorBox.hidden = true;
+    var email = document.getElementById('emailInput').value.trim();
+    var password = passwordInput.value;
+    if (mode === 'signup' && password.length < 8) {
+      errorBox.textContent = 'Password must be at least 8 characters.';
+      errorBox.hidden = false;
+      return;
+    }
+    submitBtn.disabled = true;
+    submitBtn.textContent = mode === 'login' ? 'Logging in...' : 'Creating account...';
+
+    fetch(mode === 'login' ? '/api/login' : '/api/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ email: email, password: password })
+    }).then(function(res){
+      return res.json().then(function(data){ return { ok: res.ok, data: data }; });
+    }).then(function(result){
+      if (!result.ok) {
+        errorBox.textContent = (result.data && result.data.error) || 'Something went wrong. Please try again.';
+        errorBox.hidden = false;
+        submitBtn.disabled = false;
+        submitBtn.textContent = mode === 'login' ? 'Log in' : 'Create account';
+        return;
+      }
+      window.location.href = '/';
+    }).catch(function(){
+      errorBox.textContent = 'Could not reach the server. Check your connection and try again.';
+      errorBox.hidden = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = mode === 'login' ? 'Log in' : 'Create account';
+    });
+  });
+})();
+</script>
+</body>
+</html>

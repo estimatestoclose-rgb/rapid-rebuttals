@@ -239,6 +239,8 @@
   @media (max-width:520px){ .hero-blurb{display:none} }
   .plain-title{font-size:1.65rem;margin:0;color:var(--fg);text-transform:none;display:none}
   header.drill-mode .plain-title{display:block}
+  .logout-link{position:absolute;top:50px;right:0;background:transparent;border:none;color:var(--hero-fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0}
+  header.drill-mode .logout-link{color:var(--fg-muted)}
 </style>
 </head>
 <body>
@@ -270,6 +272,7 @@
       <h2 class="plain-title">The Objection Drill</h2>
     </div>
     <div class="live-score" id="liveScore">&#9733; 0</div>
+    <button class="logout-link" id="logoutBtn" type="button">Log out</button>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
       <span>Hard mode &mdash; tougher pushback, +50 bonus for a win.</span>
@@ -1329,6 +1332,7 @@
   const openerToggle = document.getElementById('openerToggle');
   const openerSwitch = document.getElementById('openerSwitch');
   const resetBtn = document.getElementById('resetBtn');
+  const logoutBtn = document.getElementById('logoutBtn');
   const copyBtn = document.getElementById('copyBtn');
   const copyBtnLabel = document.getElementById('copyBtnLabel');
   const headerBannerEl = document.getElementById('headerBanner');
@@ -3860,6 +3864,11 @@
     if(!current) return;
     hardMode[current] = !hardMode[current];
     renderHardModeRow();
+  });
+  logoutBtn.addEventListener('click', ()=>{
+    fetch('/api/logout', { method:'POST', credentials:'same-origin' }).catch(()=>{}).then(()=>{
+      window.location.href = '/login.html';
+    });
   });
   resetBtn.addEventListener('click', ()=>{
     if(!current) return;
