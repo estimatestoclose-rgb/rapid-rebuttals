@@ -1073,9 +1073,18 @@
   // only it gets scrubbed here. Deliberately narrower than mentionsOwnDaytime/NEGATED_DAYTIME_RE (which
   // exist to catch the HOMEOWNER's commitments and are tuned for that job) -- this is only used to judge
   // whether the REP has genuinely raised a day/time.
+  // Found live 2026-12-16 (Martin, "today 6" retried twice after "today at 6pm" didn't register): this
+  // blind strip of every bare "today" was ITSELF the deeper bug behind that same transcript. "today 6"
+  // has no preposition, so stripping "today" left just " 6" -- a lone digit with no colon, am/pm, or
+  // at/for/around/by in front of it, which matches nothing else in DAYTIME_MENTION_RE, so this function
+  // wrongly said the rep had never named a day/time at all. The filler case this strip exists for
+  // ("today" meaning "right now," as in "no pressure to compare today") never has a number sitting right
+  // after it -- so only strip a bare "today" when it ISN'T immediately followed by a number; "today 6"
+  // or "today 6pm" keeps its "today" intact and matches on that alone, same as "Thursday 5" already does
+  // without ever needing this strip in the first place.
   function repGenuinelyNamedDaytime(text){
     if(!text) return false;
-    return DAYTIME_MENTION_RE.test(text.replace(/\btoday\b/gi, ' '));
+    return DAYTIME_MENTION_RE.test(text.replace(/\btoday\b(?!\s*\d)/gi, ' '));
   }
 
   // Used to catch the homeowner model repeating her own prior line almost verbatim -- an explicit,
@@ -1458,6 +1467,7 @@
     restartObjection(nk);
     renderAll();
     speakLine(nk, transcripts[nk][0] && transcripts[nk][0].text);
+    inputEl.focus(); // same keyboard-friendliness fix as the card click handler above
   }
 
   function renderStats(){
@@ -1608,6 +1618,11 @@
         if(!awaitingOpener[key]){
           speakLine(key, transcripts[key][0] && transcripts[key][0].text);
         }
+        // Per Martin, 2026-12-16 ("i want to make this keyboard friendly in any way possible"):
+        // picking a card used to leave focus on the card button itself, so typing your reply meant
+        // reaching for the mouse to click into the composer first. Focus it the moment a round
+        // starts so you can go straight from picking an objection to typing, no click in between.
+        inputEl.focus();
       });
       objGridEl.appendChild(card);
     });
@@ -3790,11 +3805,13 @@
     if(last && last.speaker === 'system' && last.hint){
       msgs.pop();
       renderAll();
+      inputEl.focus(); // same keyboard-friendliness fix as the card click handler above
       return;
     }
     const text = computeHint(key);
     msgs.push({speaker:'system', text, hint:true});
     renderAll();
+    inputEl.focus(); // Hint is a mid-round, read-it-and-keep-typing action -- don't make that cost a click
   }
 
   function autosize(){
@@ -3833,6 +3850,7 @@
     stopDictationIfListening();
     restartObjection(current); renderAll();
     speakLine(current, transcripts[current][0] && transcripts[current][0].text);
+    inputEl.focus(); // same keyboard-friendliness fix as the card click handler above
   });
   copyBtn.addEventListener('click', copyTranscript);
   backBtn.addEventListener('click', ()=>{
