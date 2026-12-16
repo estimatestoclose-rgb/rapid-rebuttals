@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /index.html
+Disallow: /closing.html
+Disallow: /admin.html
+Disallow: /reset-password.html
+Disallow: /api/
+
+Sitemap: https://rapidrebuttals.com/sitemap.xml
