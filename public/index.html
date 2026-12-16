@@ -60,6 +60,11 @@
 
   .section-header{max-width:760px;margin:22px auto 10px;display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
   .section-header h2{font-size:1.1rem;margin:0;font-family:"Oswald",sans-serif;font-weight:700;color:var(--fg);text-transform:none}
+  /* Per Martin, 2026-12-16: "PLAY!" in the section heading jumps straight into the "Not Interested"
+     objection -- styled as an obvious accent-colored link (not just plain heading text) so it reads
+     as clickable, with an underline on hover/focus for a clear affordance. */
+  .pick-heading-link{color:var(--hero-1);text-decoration:none;cursor:pointer}
+  .pick-heading-link:hover, .pick-heading-link:focus{text-decoration:underline}
   .section-header .section-sub{font-size:0.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted);font-weight:600}
   .privacy-note{font-size:0.72rem;color:var(--fg-muted);margin-top:6px;line-height:1.4;max-width:46em}
   .obj-grid{max-width:760px;margin:0 auto 28px;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
@@ -286,7 +291,7 @@
       </div>
     </div>
     <div class="section-header">
-      <h2>Pick an objection to practice</h2>
+      <h2>Pick an objection to <a href="#" id="pickHeadingLink" class="pick-heading-link">PLAY!</a></h2>
       <div class="section-sub">Real objections. Real responses. Greater confidence.</div>
       <div class="privacy-note">Practice conversations are recorded to help provide the most authentic experience possible, and to help us improve this tool. No account or personal info is attached to them.</div>
     </div>
@@ -3852,6 +3857,23 @@
     speakLine(current, transcripts[current][0] && transcripts[current][0].text);
     inputEl.focus(); // same keyboard-friendliness fix as the card click handler above
   });
+  // Per Martin, 2026-12-16: "PLAY!" in the "Pick an objection to PLAY!" heading is itself a shortcut
+  // straight into the "Not Interested" objection -- same start-a-round logic the card click handler
+  // above uses (restartObjection + renderAll + speak the opener if she's not waiting on yours + focus
+  // the composer), just triggered from the heading link instead of a card.
+  const pickHeadingLink = document.getElementById('pickHeadingLink');
+  if(pickHeadingLink){
+    pickHeadingLink.addEventListener('click', (e)=>{
+      e.preventDefault();
+      const key = 'not_interested';
+      screen = 'drill'; current = key;
+      restartObjection(key); renderAll();
+      if(!awaitingOpener[key]){
+        speakLine(key, transcripts[key][0] && transcripts[key][0].text);
+      }
+      inputEl.focus();
+    });
+  }
   copyBtn.addEventListener('click', copyTranscript);
   backBtn.addEventListener('click', ()=>{
     clearAutoAdvance();
