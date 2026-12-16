@@ -54,6 +54,24 @@
   .bubble{max-width:85%;padding:9px 13px;border-radius:14px;font-size:0.86rem;line-height:1.4}
   .bubble.homeowner{align-self:flex-start;background:var(--homeowner-bubble);color:var(--homeowner-fg);border:1px solid var(--border)}
   .bubble.rep{align-self:flex-end;background:var(--rep-bubble);color:var(--rep-fg)}
+
+  /* Added 2026-12-16 per Martin ("should we include the avatar so they get the full experince?") --
+     ports the real app's photo avatar (closed/open-mouth PNG pair -> small WebP versions made for this
+     page, ~4KB each instead of the full-size ~300KB originals, since this is a first-impression page
+     on mobile and the avatar only ever renders small here) next to each homeowner line. "Talking" is a
+     CSS mouth-flap loop toggled for a short window sized to the reply's length -- not wired to real
+     text-to-speech like the logged-in app's speakingKey mechanism, to avoid autoplay/audio-permission
+     friction for an anonymous first-time visitor on their phone. Linda is the correct persona here
+     because already_got_quote's voice ("rounded") maps to her in the real app's VOICE_PROFILE. */
+  .msg-row{display:flex;align-items:flex-end;gap:8px;max-width:92%}
+  .msg-row.homeowner{align-self:flex-start}
+  .msg-row.homeowner .bubble.homeowner{max-width:100%}
+  .avatar-mini{width:40px;height:40px;border-radius:50%;overflow:hidden;position:relative;flex:0 0 auto;box-shadow:0 1px 3px rgba(22,35,58,0.18)}
+  .avatar-mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+  .avatar-mini img.mouth-open{opacity:0}
+  .avatar-mini.talking img.mouth-open{animation:mouth-flap .55s steps(1,end) infinite}
+  @keyframes mouth-flap{0%,100%{opacity:0}50%{opacity:1}}
+  @media (prefers-reduced-motion: reduce){.avatar-mini.talking img.mouth-open{animation:none;opacity:0}}
   .demo-thinking{font-size:0.78rem;color:var(--fg-muted);align-self:flex-start;padding:4px 2px}
   .demo-composer{display:flex;gap:8px}
   .demo-composer input{flex:1;border:1.5px solid var(--border);border-radius:999px;padding:10px 14px;font-size:0.88rem;font-family:inherit}
@@ -117,7 +135,13 @@
       <p>You just knocked. They already have a quote from someone else. Turn it into a second look.</p>
     </div>
     <div class="demo-log" id="demoLog">
-      <div class="bubble homeowner">Oh &mdash; we just had someone else out here for an estimate already.</div>
+      <div class="msg-row homeowner">
+        <div class="avatar-mini" id="demoAvatar0">
+          <img src="/avatars/linda-closed-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-closed">
+          <img src="/avatars/linda-open-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-open">
+        </div>
+        <div class="bubble homeowner">Oh &mdash; we just had someone else out here for an estimate already.</div>
+      </div>
     </div>
     <div id="demoComposerWrap">
       <div class="demo-composer">
@@ -155,9 +179,35 @@
   var demoWrap = document.getElementById('demoWrap');
   var demoWrapText = document.getElementById('demoWrapText');
 
+  var avatarSeq = 0;
+
+  function talkAvatar(el, text){
+    if (!el) return;
+    el.classList.add('talking');
+    // Rough reading-pace heuristic standing in for real TTS duration -- long enough to read as
+    // "she's talking" for a line of this length, capped so it never overstays the actual reply.
+    var duration = Math.min(2600, Math.max(900, (text || '').length * 35));
+    setTimeout(function(){ el.classList.remove('talking'); }, duration);
+  }
+
   function addBubble(who, text){
+    if (who !== 'rep') {
+      avatarSeq++;
+      var avatarId = 'demoAvatar' + avatarSeq;
+      var row = document.createElement('div');
+      row.className = 'msg-row homeowner';
+      row.innerHTML = '<div class="avatar-mini" id="' + avatarId + '">' +
+        '<img src="/avatars/linda-closed-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-closed">' +
+        '<img src="/avatars/linda-open-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-open">' +
+        '</div><div class="bubble homeowner"></div>';
+      row.querySelector('.bubble.homeowner').textContent = text;
+      demoLog.appendChild(row);
+      demoLog.scrollTop = demoLog.scrollHeight;
+      talkAvatar(document.getElementById(avatarId), text);
+      return;
+    }
     var div = document.createElement('div');
-    div.className = 'bubble ' + (who === 'rep' ? 'rep' : 'homeowner');
+    div.className = 'bubble rep';
     div.textContent = text;
     demoLog.appendChild(div);
     demoLog.scrollTop = demoLog.scrollHeight;
@@ -264,6 +314,10 @@
   demoInput.addEventListener('keydown', function(e){
     if (e.key === 'Enter') { e.preventDefault(); sendLine(); }
   });
+
+  // The opening homeowner line is already in the HTML (not created via addBubble), so give it the
+  // same talking moment on load -- she's "saying" that line as the page arrives.
+  talkAvatar(document.getElementById('demoAvatar0'), transcript[0].text);
 })();
 </script>
 </body>
