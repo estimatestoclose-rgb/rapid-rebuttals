@@ -959,6 +959,13 @@
   // tolerate an inserted word or two (still, also, really, honestly, etc.) instead of requiring the
   // exact adjacent wording.
   const ASKS_REP_NAME_RE = /\bwhat('s| is)\s+your name\b|\bwho am i (speaking|talking) (with|to)\b|\bcan i (get|have) your name\b|\bmay i (get|have|ask) your name\b|\bwhat (should|do) i call you\b|\bwhat do you go by\b|\bwho do i have the (pleasure|honor)\b|\band you are\b|\bi'?d\s+(?:\w+\s+){0,2}(like|love|want|need)\s+to\s+(hear|know)\s+your name\b|\bi\s+(?:\w+\s+){0,2}(?:want|need)\s+to\s+know\s+your name\b|\bcould i (hear|get|have) your name\b|\btell me your name\b|\blet me know your name\b|\bcatch your name\b/i;
+  // Found live (Martin, 2026-12-16): the phone-number sibling of the name-ask bug above, per the same
+  // explicit rule in the comment right above this one ("only the rep asks for names, numbers, and
+  // times -- the homeowner only ever answers when asked, never solicits any of it herself") -- that
+  // rule was already written to cover numbers too, it just never had a number-specific check built for
+  // it. Found live: asked directly for her phone number, she replied by asking for HIS instead ("What's
+  // your phone number, though, in case I want to set something up later?") -- same backwards reversal.
+  const ASKS_REP_PHONE_RE = /\bwhat('s| is)\s+your (phone\s*)?number\b|\bcan i (get|have) your (phone\s*)?number\b|\bmay i (get|have|ask) your (phone\s*)?number\b|\bcould i (get|have) your (phone\s*)?number\b|\bgive me your (phone\s*)?number\b|\bwhat'?s a good number (to reach|for) you\b|\bhow (can|do) i (reach|get (a hold of|in touch with)) you\b/i;
   // Whether the REP'S current line has raised scheduling, an appointment, or a visit in ANY way, even
   // without naming an actual day/time -- a generic ask ("can we set something up?", "could someone come
   // take a look?") still counts as opening the door to scheduling. Used alongside DAYTIME_MENTION_RE and
@@ -2505,6 +2512,28 @@
         } catch(nameBounceRetryErr){ /* if the retry call fails, just keep the original reply */ }
       }
 
+      // Phone-number sibling of the name-bounce check right above -- same bug, same fix shape, just
+      // ASKS_REP_PHONE_RE instead of ASKS_REP_NAME_RE. See that regex's own comment for the live find.
+      if(ASKS_REP_PHONE_RE.test(parsed.line || '')){
+        const phoneBounceCorrectivePrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: your planned reply ("' + parsed.line + '") asks the rep for THEIR phone number -- a real homeowner being sold to does not ask the canvasser for his own contact info, the same way she would not ask for his name. Rewrite the reply without asking for the rep\'s phone number, or any other way to reach him, anywhere in it -- react to whatever the rep actually said instead. You may still give your OWN phone number if the rep directly asked for it. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+        try{
+          const phoneBounceRetryResult = await sample(phoneBounceCorrectivePrompt, {modelTier:'default', cache:false});
+          const phoneBounceRetryParsed = parseReply(phoneBounceRetryResult && phoneBounceRetryResult.text);
+          if(phoneBounceRetryParsed && phoneBounceRetryParsed.line && !ASKS_REP_PHONE_RE.test(phoneBounceRetryParsed.line)){
+            result = phoneBounceRetryResult; parsed = phoneBounceRetryParsed;
+          } else {
+            const fallbackSource = (phoneBounceRetryParsed && phoneBounceRetryParsed.line) || parsed.line;
+            const strippedLine = fallbackSource
+              .split(/(?<=[.!?])\s+/)
+              .filter(function(sentence){ return !ASKS_REP_PHONE_RE.test(sentence); })
+              .join(' ')
+              .trim();
+            if(strippedLine){ parsed = Object.assign({}, parsed, { line: strippedLine }); }
+          }
+        } catch(phoneBounceRetryErr){ /* if the retry call fails, just keep the original reply */ }
+      }
+
       // Found live, the other half of the same pattern: she named a specific day/time of her own
       // before the rep had said anything at all about scheduling, an appointment, or a visit --
       // jumping straight to offering a time rather than waiting for the rep to raise it. Scoped to
@@ -3178,6 +3207,17 @@
           .trim();
         parsed = Object.assign({}, parsed, { line: finalNameAskStripped || 'Nice to meet you.' });
       }
+      // Same final-pass backstop, phone-number sibling -- the earlier ASKS_REP_PHONE_RE check has the
+      // same "runs once, early" exposure to a later corrective block reintroducing the bug as the name
+      // check did, so it gets the same deterministic strip here.
+      if(parsed.line && ASKS_REP_PHONE_RE.test(parsed.line)){
+        const finalPhoneAskStripped = parsed.line
+          .split(/(?<=[.!?])\s+/)
+          .filter(function(sentence){ return !ASKS_REP_PHONE_RE.test(sentence); })
+          .join(' ')
+          .trim();
+        parsed = Object.assign({}, parsed, { line: finalPhoneAskStripped || 'Sounds good.' });
+      }
       // Found live 2026-12-15 (same class of bug as the four final guards above, per Martin: she
       // should not even REFERENCE a visit or a free look -- not just avoid naming a day/time --
       // unless the rep raises scheduling first): introducesSchedulingConcept's own correction near
@@ -3343,7 +3383,29 @@
         // original narrow case at all: if SHE is the one who volunteers a vague day/time with no
         // two-time-choice from the rep, this stays exactly as strict as before.
         const repOfferedTwoTimeChoice = TWO_TIME_CHOICE_RE.test(text);
-        if(!exactTimeLockedThisExchange && !repOfferedTwoTimeChoice && !isRealDirectQuestion(text)){
+        // Found live (Martin, 2026-12-16): rep named a real day ("tomorrow") two turns earlier, she
+        // came back with a legitimate "I'd want eyes on it before I decide" (not a decline of that day),
+        // and the rep's CLOSING line ("I'll set up a time to take a look, what's your name") continued
+        // that same offer without repeating the day or a clock hour -- a confident, assumptive close
+        // (exactly the "states the next step like it's already happening" technique this app is
+        // supposed to reward), not the narrow failure case this guard exists for (SHE volunteers
+        // something vague, he just limply agrees). All three checks above failed on technicalities (no
+        // exact hour in the closing line, no two-time-choice phrasing, "whats your name" buried too
+        // deep in an unpunctuated line for isRealDirectQuestion to catch) and force-failed a round that
+        // actually went fine. Fourth escape: if the REP already genuinely named a day/time in an EARLIER
+        // turn this round (repGenuinelyNamedDaytime -- the same helper used elsewhere to judge the rep's
+        // own scheduling language) and she never explicitly turned that day down afterward
+        // (SCHED_DECLINE_RE against her replies since), that earlier offer is still the real one on the
+        // table -- the closing line doesn't have to repeat it word for word. Leaves the original narrow
+        // case exactly as strict as before: if SHE is the one who first named the vague day with no real
+        // rep-led offer behind it, there's nothing here for this check to find.
+        const priorRepMsgs = transcripts[key].filter(function(m){ return m.speaker === 'rep'; }).slice(0, -1);
+        const repEarlierOfferedDaytime = priorRepMsgs.some(function(m){ return repGenuinelyNamedDaytime(m.text); });
+        const homeownerDeclinedSince = transcripts[key].filter(function(m){ return m.speaker === 'homeowner'; })
+          .slice(0, -1)
+          .some(function(m){ return SCHED_DECLINE_RE.test(m.text); });
+        const repOfferStillOnTheTable = repEarlierOfferedDaytime && !homeownerDeclinedSince;
+        if(!exactTimeLockedThisExchange && !repOfferedTwoTimeChoice && !isRealDirectQuestion(text) && !repOfferStillOnTheTable){
           scenarioStatus[key] = 'closed';
           // Found live (Martin): this guard overrides the round to a forced loss AFTER the model's
           // reply already got pushed into the transcript -- and the model wrote that reply thinking
@@ -3568,12 +3630,25 @@
 
   // Synchronous and local now -- computeHint() above is a deterministic lookup, not a model call,
   // so there's no typing indicator, no busy-lock, no error/rate-limit handling to do here at all.
+  // Found live (Martin, 2026-12-16): pressing Hint again right after showing one just stacked a
+  // second, third, etc. identical-ish Coach card in the log instead of doing anything useful.
+  // Toggle instead: if the very last thing in the transcript is itself a hint bubble (nothing else
+  // has happened since -- no new rep line, no reset), a second press hides it by removing that
+  // bubble rather than adding another. Anything else happening in between (sending a line, grading,
+  // moving on) clears that state naturally, since the hint bubble is no longer the last message.
   function getHint(){
     if(busy || !current || ended[current]) return;
     stopDictationIfListening();
     const key = current;
+    const msgs = transcripts[key];
+    const last = msgs[msgs.length - 1];
+    if(last && last.speaker === 'system' && last.hint){
+      msgs.pop();
+      renderAll();
+      return;
+    }
     const text = computeHint(key);
-    transcripts[key].push({speaker:'system', text, hint:true});
+    msgs.push({speaker:'system', text, hint:true});
     renderAll();
   }
 
