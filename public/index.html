@@ -1238,6 +1238,31 @@
     return alreadyRevealed ? keywords : [];
   }
 
+  // The existing persona rules already tell the model never to originate the rep's name on its own --
+  // that alone isn't reliable enough (found live 2026-12-16, via Martin's fiancee: the homeowner called
+  // the rep "Marty" out of nowhere, mid-round, with no name ever actually given). Rather than trust the
+  // model to notice its own absence of evidence by re-scanning the whole transcript itself every turn,
+  // detect it here in code and tell the model the fact directly and explicitly, every single reply --
+  // either the exact name the rep already gave (so it can reuse that one, consistently), or an explicit
+  // "no name yet, so don't use one" instruction. A missed detection just means the rule stays at its
+  // safe default (no name used at all), never a wrong guess, so this errs toward being conservative
+  // rather than precise.
+  const REP_SELF_INTRO_RE = /\b(?:i'?m|i am|my name'?s|my name is|this is|name'?s)\s+([a-z][a-z'-]{1,20})\b/i;
+  const NOT_A_NAME = new Set(['not','just','sorry','fine','good','here','calling','with','from','trying','going','looking','actually','still','pretty','really','kind','okay','ok','about','gonna','happy','glad','doing','ready','back','done','afraid','sure','only','a','an','the','so','super','kinda','honestly']);
+  function repIntroducedName(key){
+    const repLines = (transcripts[key]||[]).filter(function(m){ return m.speaker === 'rep'; });
+    for(const m of repLines){
+      const match = REP_SELF_INTRO_RE.exec(m.text || '');
+      if(match){
+        const candidate = match[1];
+        if(!NOT_A_NAME.has(candidate.toLowerCase())){
+          return candidate.charAt(0).toUpperCase() + candidate.slice(1).toLowerCase();
+        }
+      }
+    }
+    return null;
+  }
+
   // Checked once against the homeowner's own reply text -- a phone number only ever comes from her side.
   function detectHomeownerPoints(line){
     const events = [];
@@ -1900,7 +1925,15 @@
     // The page now scrolls natively (main no longer has its own overflow),
     // so bring the bottom of the whole document into view instead of a
     // non-existent internal scrollbar on <main>.
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    // Done inside requestAnimationFrame so this reads scrollHeight/scrolls AFTER the browser has
+    // actually finished laying out whatever was just appended to the DOM -- reading it synchronously,
+    // in the same tick as the DOM mutation, can undershoot (a long reply still reflowing, the
+    // composer's own textarea mid-resize), leaving the sticky composer sitting just out of view
+    // instead of pinned to the bottom. Found live 2026-12-16, via Martin's fiancee: "as the chat
+    // grows, the text box moves down and the page doesn't scroll to keep it in view."
+    requestAnimationFrame(function(){
+      window.scrollTo(0, document.documentElement.scrollHeight);
+    });
   }
 
   // Pushes the homeowner's scripted opening brush-off. Split out of ensureStarted() so "Lead With
@@ -2295,6 +2328,10 @@
         rules.push('You are also genuinely dealing with this specific, real detail about your own house that you have not mentioned yet: ' + plantedFact[key] + '. Work it into THIS reply naturally, in your own words, as a genuine aside or admission -- not a scripted-sounding announcement. This is your reply #' + repTurnsSoFar + ' this round, which is exactly the right point to bring it up. Check the conversation so far first -- if you can already see you mentioned it in an earlier reply this round, do not repeat it again, just stay consistent with it. Never invent a second, different concern beyond this one and the background facts above.');
       }
       rules.push('Either you or the rep may introduce a new, specific, relevant detail about the house or project beyond what is given above (a number, a measurement, a condition, a detail about the home) -- that is realistic improvisation, not a violation, and you should accept it and build on it in your own words. The only limit is internal consistency: a new detail must not directly contradict the background facts above, the specific detail you were given above (if any), or anything already said earlier in this same conversation by either of you. If the rep states something that does contradict an established fact, gently correct them in character rather than silently going along with it -- including a plain number mismatch: if the rep says a different window/gutter/roof count or measurement than the background facts above give you, correct the number in your reply ("it\'s actually more like nine" / "closer to 180 feet, not 150") rather than adopting their wrong number or just not mentioning it. Re-read the rep\'s line specifically for any number or measurement before replying, and check it against the background facts above every single time -- a contradiction you silently let slide is exactly the failure this rule exists to prevent. Staying consistent with whatever has actually been established, no matter who introduced it, matters more than where it originally came from.');
+      const repName = repIntroducedName(key);
+      rules.push(repName
+        ? 'The rep has told you their name is ' + repName + ' earlier in this conversation. You may address them by that exact name if it feels natural, but never any other name.'
+        : 'HARD RULE -- found live: the homeowner addressed the rep by a specific first name ("Marty") that the rep had never actually given, out of nowhere, mid-round. The rep has NOT told you their name anywhere in this conversation. Do not address them by any name -- not "Marty," not any other common name, not a nickname, not a guess, nothing -- under any circumstances, until they actually say what it is out loud. If you would naturally use a name in this reply, use nothing, "you," or "hey" instead.');
     }
 
     return sc.persona
@@ -3762,11 +3799,25 @@
       }
     } catch(err){
       typingRow.remove();
-      if(err && err.code === 'not_granted'){ sampleState = 'not_granted'; }
-      else if(err && err.code === 'rate_limited'){
+      // Found live 2026-12-16 (Martin, via his fiancee's own testing): sampleState only ever flips
+      // back to 'ready' on a SUCCESSFUL sample() call (see the success path above, and boot() at
+      // startup) -- so the old code here, which left sampleState stuck on 'error' for anything that
+      // wasn't recognized as 'not_granted'/'rate_limited', permanently wedged the app. Worse, nothing
+      // in callSample() ever actually set err.code to either of those strings, so EVERY failure (a
+      // plain rate limit, a transient network blip, anything) fell into that trap -- one single failed
+      // request (the grade call, in her case) silently broke every message on every drill afterward,
+      // with each attempt still adding the rep's own line to the chat with no reply ever coming back,
+      // which is exactly the "duplicate messages" and "next drill broke completely" she saw. Fixed by
+      // keying off the real HTTP status (see callSample()) and, for anything short of a real logged-out
+      // session, leaving sampleState alone -- it's already 'ready', so the very next send just works.
+      if(err && err.status === 401){
+        // A real expired/invalid session -- retrying without logging back in truly won't help, so this
+        // is the one case still worth a persistent banner instead of a one-off message.
+        sampleState = 'not_granted';
+      } else if(err && err.status === 429){
         transcripts[key].push({speaker:'system', text:'Claude is a little busy -- wait a few seconds and send that again.'});
       } else {
-        sampleState = 'error';
+        transcripts[key].push({speaker:'system', text:'Something went wrong reaching the server -- go ahead and send that line again.'});
       }
     }
     busy = false; sendBtn.disabled = false;
@@ -3813,11 +3864,14 @@
       sendRoundLog(key, {gradeColor: color, gradeText: text});
     } catch(err){
       typingRow.remove();
-      if(err && err.code === 'not_granted'){ sampleState = 'not_granted'; }
-      else if(err && err.code === 'rate_limited'){
+      // Same fix as sendRepLine()'s catch above -- see the comment there. A failed grade call must
+      // never permanently block every live reply for the rest of the session.
+      if(err && err.status === 401){
+        sampleState = 'not_granted';
+      } else if(err && err.status === 429){
         transcripts[key].push({speaker:'system', text:'Claude is a little busy -- try grading again in a few seconds.'});
       } else {
-        sampleState = 'error';
+        transcripts[key].push({speaker:'system', text:'Something went wrong reaching the server -- try grading again in a moment.'});
       }
     }
     busy = false;
@@ -3958,7 +4012,12 @@
     if(!res.ok){
       let detail = '';
       try { detail = (await res.json()).error || ''; } catch(e){}
-      throw new Error('Reply API error ' + res.status + (detail ? ': ' + detail : ''));
+      const err = new Error('Reply API error ' + res.status + (detail ? ': ' + detail : ''));
+      // Expose the HTTP status so callers can tell a real "you're logged out" (401) apart from an
+      // ordinary, self-clearing hiccup (429 rate limit, 500/502 upstream blip) -- see the catch blocks
+      // in sendRepLine()/getGrade() for why this distinction matters.
+      err.status = res.status;
+      throw err;
     }
     const data = await res.json();
     return { text: data.text || '' };
@@ -4176,6 +4235,15 @@
     sample = callSample;
     sampleState = 'ready';
     renderAll();
+
+    // On a phone, opening the on-screen keyboard shrinks the visual viewport without firing any of
+    // our own render/scroll hooks -- without this, the sticky composer (and the latest message above
+    // it) can end up sitting above the keyboard, out of view, until the next message happens to
+    // trigger main_scroll() on its own. Re-run the same bottom-scroll whenever that visual viewport
+    // actually changes size, which covers the keyboard opening, closing, or being resized.
+    if(window.visualViewport){
+      window.visualViewport.addEventListener('resize', main_scroll);
+    }
 
     const d = createWebDictation();
     if(d){
