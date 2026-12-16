@@ -128,6 +128,12 @@ const RATE_LIMIT_PER_HOUR = 200;
 // themselves out of logging back in, and vice versa.
 const AUTH_RATE_LIMIT_PER_MINUTE = 10;
 const AUTH_RATE_LIMIT_PER_HOUR = 100;
+// The no-login landing-page demo (added 2026-12-16, per the landing-page review) gets its own,
+// tighter bucket -- it's reachable by anyone with no account and no rate-limit-resetting login
+// wall, so it needs a lower ceiling than real gameplay. Generous enough for a real visitor trying
+// the 3-line demo more than once, tight enough that a scripted hammer can't run up the API bill.
+const DEMO_RATE_LIMIT_PER_MINUTE = 6;
+const DEMO_RATE_LIMIT_PER_HOUR = 30;
 const rateLimitState = new Map(); // "ip|bucket" -> {minuteCount, minuteStart, hourCount, hourStart}
 
 function getClientIp(req) {
@@ -419,49 +425,143 @@ async function handleReply(req, res) {
   console.log('[reply] incoming prompt, ' + prompt.length + ' chars, max_tokens=' + maxTokens);
 
   try {
-    const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01'
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: maxTokens,
-        // Haiku 5.5 does invisible "thinking" by default, and those tokens count
-        // against max_tokens -- on a long prompt (this app's prompts grow every
-        // turn as the transcript builds up) it can burn the whole budget thinking
-        // and never produce the actual reply. This app needs short roleplay
-        // lines, not multi-step reasoning, so thinking is switched off entirely.
-        thinking: { type: 'disabled' },
-        messages: [{ role: 'user', content: prompt }]
-      })
-    });
-
-    if (!upstream.ok) {
-      const errBody = await upstream.text();
-      console.error('[reply] Anthropic API error', upstream.status, errBody);
-      return sendJson(res, 502, { error: 'Upstream API error (status ' + upstream.status + ')' });
-    }
-
-    const data = await upstream.json();
-    // Don't assume the first content block is text -- a model can return other
-    // block types (e.g. thinking) ahead of the actual reply. Find the first
-    // text block instead of blindly indexing [0].
-    const blocks = Array.isArray(data.content) ? data.content : [];
-    const textBlock = blocks.find((b) => b && b.type === 'text' && typeof b.text === 'string');
-    const text = textBlock ? textBlock.text : '';
-
-    if (!text) {
-      console.warn('[reply] no text block in Anthropic response. stop_reason=' + data.stop_reason + ' blocks=' + JSON.stringify(blocks).slice(0, 500));
-    } else {
-      console.log('[reply] ok, ' + text.length + ' chars: ' + text.slice(0, 120).replace(/\n/g, ' \\n '));
-    }
-
+    const text = await callAnthropic(prompt, maxTokens, '[reply]');
     sendJson(res, 200, { text });
   } catch (err) {
+    if (err && err.upstreamStatus) {
+      return sendJson(res, 502, { error: 'Upstream API error (status ' + err.upstreamStatus + ')' });
+    }
     console.error('[reply] proxy failed:', err && err.stack ? err.stack : err);
+    sendJson(res, 500, { error: 'Server error reaching the AI provider' });
+  }
+}
+
+// Shared by /api/reply and /api/demo-reply -- one place that actually talks to Anthropic, so the
+// request shape, the "no thinking tokens" setting, and the "find the first text block" parsing
+// (a model can return non-text blocks ahead of the real reply) only exist once. Throws an Error
+// with an `upstreamStatus` property on a non-2xx upstream response, so callers can tell a bad
+// request/outage apart from a local bug.
+async function callAnthropic(prompt, maxTokens, logTag) {
+  logTag = logTag || '[anthropic]';
+  const upstream = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': ANTHROPIC_API_KEY,
+      'anthropic-version': '2023-06-01'
+    },
+    body: JSON.stringify({
+      model: MODEL,
+      max_tokens: maxTokens,
+      // Haiku 5.5 does invisible "thinking" by default, and those tokens count against max_tokens --
+      // on a long prompt (this app's prompts grow every turn as the transcript builds up) it can burn
+      // the whole budget thinking and never produce the actual reply. This app needs short roleplay
+      // lines, not multi-step reasoning, so thinking is switched off entirely.
+      thinking: { type: 'disabled' },
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!upstream.ok) {
+    const errBody = await upstream.text();
+    console.error(logTag + ' Anthropic API error', upstream.status, errBody);
+    const err = new Error('Upstream API error (status ' + upstream.status + ')');
+    err.upstreamStatus = upstream.status;
+    throw err;
+  }
+
+  const data = await upstream.json();
+  const blocks = Array.isArray(data.content) ? data.content : [];
+  const textBlock = blocks.find((b) => b && b.type === 'text' && typeof b.text === 'string');
+  const text = textBlock ? textBlock.text : '';
+
+  if (!text) {
+    console.warn(logTag + ' no text block in Anthropic response. stop_reason=' + data.stop_reason + ' blocks=' + JSON.stringify(blocks).slice(0, 500));
+  } else {
+    console.log(logTag + ' ok, ' + text.length + ' chars: ' + text.slice(0, 120).replace(/\n/g, ' \\n '));
+  }
+  return text;
+}
+
+// ---- No-login landing-page demo --------------------------------------------------------------
+// Added 2026-12-16 per the landing-page review ("show the product" was the #1 conversion gap).
+// Lets a visitor with no account play up to DEMO_MAX_TURNS lines of one fixed objection ("Not
+// Interested" -- the single most universal door-to-door brush-off) against the AI homeowner,
+// right on the landing page. Unlike /api/reply, this endpoint owns the persona and prompt itself
+// rather than trusting a client-supplied prompt string: it's reachable with no account at all, so
+// it must not become a free-form LLM proxy for anyone who finds the endpoint. The client only ever
+// sends the transcript so far and the rep's new line.
+const DEMO_MAX_TURNS = 3;
+const DEMO_MAX_LINE_CHARS = 300;
+const DEMO_PERSONA = 'You are playing a homeowner who just opened the front door for a sales rep who knocked ' +
+  'unannounced. You are mildly annoyed at being interrupted but still polite -- never rude, never hostile, ' +
+  'even if the rep repeats themselves. Your opening attitude is "not interested," said as a reflexive brush-off, ' +
+  'not a slammed door. If the rep says something generic, pushy, or scripted-sounding, stay guarded and give a ' +
+  'brush-off in your own words. If the rep earns a little more of your attention with something specific, local, ' +
+  'or genuinely interesting, soften a notch and give them a bit more time -- but this is a short demo, so never ' +
+  'fully agree to anything (no appointment, no "yes, come in," no commitment) no matter how well the rep does; ' +
+  'the best you ever give is something like "okay, you\'ve got one more minute" or "huh, that\'s actually kind of ' +
+  'interesting, go on." Keep it realistic and brief: 1-2 sentences, like real doorstep dialogue, never a speech.';
+const DEMO_RULES = [
+  'Never break character, never mention being an AI, a model, or a demo.',
+  'Stay polite and human the whole time, even under repetition -- no insults, no slamming the door.',
+  'Do not fully convert or schedule anything in this conversation no matter what the rep says -- the realistic ' +
+    'best case is softening, not a yes.',
+  'Reply in exactly this format and nothing else:\nLINE: <your one spoken line, in character>\nSTATUS: HOLDING or SOFTENING'
+].join('\n\n');
+
+function buildDemoPrompt(transcriptLines) {
+  const transcriptText = transcriptLines.length
+    ? transcriptLines.join('\n')
+    : '(The rep just knocked and you opened the door.)';
+  return DEMO_PERSONA + '\n\nConversation so far:\n' + transcriptText + '\n\n' + DEMO_RULES;
+}
+
+async function handleDemoReply(req, res) {
+  const ip = getClientIp(req);
+  const retryAfterSeconds = checkRateLimit(ip, 'demo', DEMO_RATE_LIMIT_PER_MINUTE, DEMO_RATE_LIMIT_PER_HOUR);
+  if (retryAfterSeconds !== null) {
+    console.warn('[demo] rate limit hit for ' + ip + ', retry after ' + retryAfterSeconds + 's');
+    res.setHeader('Retry-After', String(retryAfterSeconds));
+    return sendJson(res, 429, { error: 'Too many requests -- please slow down and try again in a few seconds.' });
+  }
+  if (!ANTHROPIC_API_KEY) {
+    return sendJson(res, 500, { error: 'Server is missing ANTHROPIC_API_KEY -- set it in your environment and restart the server' });
+  }
+
+  let parsed;
+  try {
+    const raw = await readBody(req, 20 * 1024); // small limit -- this body is just a short transcript
+    parsed = raw ? JSON.parse(raw) : {};
+  } catch (err) {
+    return sendJson(res, err.statusCode === 413 ? 413 : 400, { error: 'Invalid JSON request body' });
+  }
+
+  const line = parsed && typeof parsed.line === 'string' ? parsed.line.trim().slice(0, DEMO_MAX_LINE_CHARS) : '';
+  if (!line) {
+    return sendJson(res, 400, { error: 'Missing "line" in request body' });
+  }
+  const rawTranscript = Array.isArray(parsed.transcript) ? parsed.transcript : [];
+  // Cap both how much history the client can send and how long each entry is, so this can't be
+  // used to stuff an arbitrarily large prompt through an unauthenticated endpoint.
+  const transcriptLines = rawTranscript.slice(0, DEMO_MAX_TURNS * 2).map((entry) => {
+    const who = entry && entry.who === 'rep' ? 'REP' : 'HOMEOWNER';
+    const text = entry && typeof entry.text === 'string' ? entry.text.slice(0, DEMO_MAX_LINE_CHARS) : '';
+    return who + ': ' + text;
+  }).filter((l) => l.indexOf(': ') !== l.length - 2);
+  transcriptLines.push('REP: ' + line);
+
+  const prompt = buildDemoPrompt(transcriptLines);
+  console.log('[demo] incoming line, ' + line.length + ' chars, turn ' + Math.ceil(transcriptLines.length / 2));
+
+  try {
+    const text = await callAnthropic(prompt, 200, '[demo]');
+    sendJson(res, 200, { text });
+  } catch (err) {
+    if (err && err.upstreamStatus) {
+      return sendJson(res, 502, { error: 'Upstream API error (status ' + err.upstreamStatus + ')' });
+    }
+    console.error('[demo] proxy failed:', err && err.stack ? err.stack : err);
     sendJson(res, 500, { error: 'Server error reaching the AI provider' });
   }
 }
@@ -925,10 +1025,14 @@ async function serveStatic(req, res) {
   // (avatars, login.html itself) stays ungated. If pool isn't configured (no DATABASE_URL -- e.g.
   // local dev without Postgres wired up) there's no way to check sessions at all, so this fails
   // open rather than locking everyone out of a dev environment that was never going to have auth.
+  // Anonymous visitors to "/" (the real homepage) get the marketing landing page, not the bare
+  // login form -- per the 2026-12-16 landing-page review, a cold visitor who only ever sees a
+  // login box has no reason to sign up. The actual login/signup form now lives at its own
+  // /login.html, linked from landing.html's CTA. Logged-in users still get the real app as before.
   if (urlPath === '/index.html' && pool) {
     const user = await getSessionUser(req);
     if (!user) {
-      urlPath = '/login.html';
+      urlPath = '/landing.html';
     }
   }
 
@@ -980,6 +1084,9 @@ async function serveStatic(req, res) {
 const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/reply') {
     return handleReply(req, res);
+  }
+  if (req.method === 'POST' && req.url === '/api/demo-reply') {
+    return handleDemoReply(req, res);
   }
   if (req.method === 'GET' && req.url === '/api/health') {
     return handleHealth(req, res);
