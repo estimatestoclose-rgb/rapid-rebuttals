@@ -63,7 +63,7 @@
   /* Per Martin, 2026-12-16: "PLAY!" in the section heading jumps straight into the "Not Interested"
      objection -- styled as an obvious accent-colored link (not just plain heading text) so it reads
      as clickable, with an underline on hover/focus for a clear affordance. */
-  .pick-heading-link{color:#16a34a;text-decoration:none;cursor:pointer}
+  .pick-heading-link{color:#16a34a;text-decoration:none;cursor:pointer;font-size:1.65rem;line-height:1}
   .pick-heading-link:hover, .pick-heading-link:focus{text-decoration:underline}
   .section-header .section-sub{font-size:0.68rem;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-muted);font-weight:600}
   .privacy-note{font-size:0.72rem;color:var(--fg-muted);margin-top:6px;line-height:1.4;max-width:46em}
@@ -206,7 +206,12 @@
   .coach-btn:disabled{opacity:.4;cursor:not-allowed}
   .input-row{display:flex;gap:8px;align-items:flex-end}
   .input-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 6px 5px 14px}
-  textarea{flex:1;min-width:0;resize:none;border:none;background:transparent;color:var(--fg);padding:5px 4px;font-size:0.92rem;font-family:inherit;max-height:110px}
+  /* Per Martin, 2026-12-16 ("the wording is cut off and acting weird in all scenarios"): min-height
+     is a floor against autosize() computing a wrong, near-zero height when it runs while the composer
+     is still hidden (see the JS fix at restartObjection's call sites) -- CSS min-height always wins
+     over a smaller inline height, so even a bad measurement can never collapse the box below one
+     full line and clip the placeholder/typed text at the top. */
+  textarea{flex:1;min-width:0;resize:none;border:none;background:transparent;color:var(--fg);padding:5px 4px;font-size:0.92rem;font-family:inherit;max-height:110px;min-height:28px}
   textarea:focus{outline:none}
   .send-btn{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:0 18px;height:42px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
   .send-btn svg{width:15px;height:15px;flex:0 0 auto}
@@ -1473,6 +1478,7 @@
     renderAll();
     speakLine(nk, transcripts[nk][0] && transcripts[nk][0].text);
     inputEl.focus(); // same keyboard-friendliness fix as the card click handler above
+    autosize(); // same composer-visibility fix as the card click handler above -- see its comment
   }
 
   function renderStats(){
@@ -1628,6 +1634,12 @@
         // reaching for the mouse to click into the composer first. Focus it the moment a round
         // starts so you can go straight from picking an objection to typing, no click in between.
         inputEl.focus();
+        // Per Martin, 2026-12-16: restartObjection() clears the textarea and calls autosize() while
+        // the composer is still hidden (we're on the "home" screen at that point), so scrollHeight
+        // reads ~0 and locks the box at a collapsed height that clips the placeholder/typed text.
+        // Re-run it now that renderAll() has actually switched to the drill screen and the composer
+        // is visible, so it measures correctly.
+        autosize();
       });
       objGridEl.appendChild(card);
     });
@@ -3856,6 +3868,7 @@
     restartObjection(current); renderAll();
     speakLine(current, transcripts[current][0] && transcripts[current][0].text);
     inputEl.focus(); // same keyboard-friendliness fix as the card click handler above
+    autosize(); // same composer-visibility fix as the card click handler above -- see its comment
   });
   // Per Martin, 2026-12-16: "PLAY!" in the "Pick an objection to PLAY!" heading is itself a shortcut
   // straight into the "Not Interested" objection -- same start-a-round logic the card click handler
@@ -3872,6 +3885,7 @@
         speakLine(key, transcripts[key][0] && transcripts[key][0].text);
       }
       inputEl.focus();
+      autosize(); // same composer-visibility fix as the card click handler above -- see its comment
     });
   }
   copyBtn.addEventListener('click', copyTranscript);
