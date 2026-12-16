@@ -727,7 +727,16 @@
   // the hasRealLeadEvidence gate, then running out the clock. Added the same bare-digit-time and
   // preposition+spelled-hour alternatives CLOCK_TIME_RE already uses elsewhere in this file (same
   // negative lookahead, to avoid "six days"/"six dollars" etc. false-matching as a time).
-  const DAYTIME_MENTION_RE = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\btoday\b|\btonight\b|\btomorrow\b|\bthis (morning|afternoon|evening|weekend)\b|\bnext week\b|\b(morning|afternoon|evening|noon)\b|\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\bo'?clock\b|\b(at|for|around|by)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))/i;
+  // Found live 2026-12-16 (Martin): "today at 6" and "this afternoon at 3" need to count as a real
+  // day/time just as much as "Thursday at six" does -- but the at/for/around/by-plus-hour alternative
+  // below only ever covered SPELLED-OUT hour words ("at six"), never a bare digit ("at 6"), same gap
+  // CLOCK_TIME_RE itself had before its own "nobody says am or pm" fix. That gap bites hardest in
+  // repGenuinelyNamedDaytime() below, which deliberately strips bare "today" as filler before testing --
+  // "today at 6" becomes " at 6" after that strip, and a bare digit hour with no colon or am/pm never
+  // matched anything else in this regex either, so the rep's real, concrete offer was invisible to that
+  // check. Added the same digit sibling CLOCK_TIME_RE already has, with the same exclusions so "around 6
+  // dollars" or "for 6 weeks" still don't false-match.
+  const DAYTIME_MENTION_RE = /\b(mon|tues|wednes|thurs|fri|satur|sun)day\b|\btoday\b|\btonight\b|\btomorrow\b|\bthis (morning|afternoon|evening|weekend)\b|\bnext week\b|\b(morning|afternoon|evening|noon)\b|\b\d{1,2}:\d{2}\s*(am|pm)?\b|\b\d{1,2}\s*(am|pm)\b|\bo'?clock\b|\b(at|for|around|by)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))|\b(at|for|around|by)\s+\d{1,2}\b(?!\s*(days?|weeks?|months?|years?|dollars?|bucks?|percent|o'?clock))/i;
   // Found live: "I'm not making any decisions on money today" was read as her DECLARING "today" as a
   // real appointment day, purely because the word "today" appears in the sentence -- with no regard for
   // the "not ... today" negation right next to it. That false "declared day/time" then let the
@@ -2171,6 +2180,7 @@
       'If you have said something like "I don\'t do this at the door," "I don\'t decide at the door," or "I don\'t take anything at the door," that specifically means you don\'t want to commit, buy, or hash out details right now, on the spot. It does NOT also mean you\'ll refuse a genuine offer to schedule a separate visit or appointment for a different day -- scheduling something for later is precisely the standard, correct way a rep answers that exact objection, not another attempt to do business at the door. Judge a real, specific scheduling offer (a day/time, a factory rep coming back out) on its own terms, the same as you would any other confident, concrete ask -- do not stretch your own "not at the door" stance to also reject it.',
       'Your name is ' + (voiceProfile ? voiceProfile.name : 'Jamie') + '. If the rep asks for your name -- "what\'s your name," "and you are?", or any other direct ask, even a short clarifying follow-up after you didn\'t answer the first time -- give exactly that name, plainly and naturally, in that same reply, even while you are also continuing to state or repeat your objection in the same breath. Giving your first name is small and low-commitment, not a concession on your actual objection, so there is no real-world reason to withhold it or dodge it. Silently never answering a direct, repeated ask for your name -- replying to something else in the rep\'s line instead, or just acknowledging THEIR name without giving your own -- is exactly as much a non-answer as ignoring any other direct question, and is not acceptable, no matter how many times you have already stated your objection this round. Never invent a different name, and never default to "Dana" or any other placeholder regardless of what feels natural to generate. Speak only in first person -- "I," "me," "my" -- about yourself and your own household at all times. Even though your name above is given to you for reference, never refer to yourself in the third person by that name ("' + (voiceProfile ? voiceProfile.name : 'Jamie') + '\'s ' + spouseWord + ' should be home by then," "' + (voiceProfile ? voiceProfile.name : 'Jamie') + '\'s house is the one with the green shutters") -- a real person never narrates their own name like that about themselves. If you mention a spouse at all, you are ' + (voiceProfile ? voiceProfile.gender : 'female') + ', so the correct word is "my ' + spouseWord + '," never the opposite -- say "my ' + spouseWord + '," "my house," "I," not your own name, in every line except the one specific moment the rep directly asks your name and you state it as your answer to that question.',
       'HARD RULE -- react plainly to small, mundane things the rep says, don\'t manufacture odd little editorial commentary about them: found live twice now, both right after the rep gave his own first name -- told "my name is Marty," the reply was "Oh, Marty, okay, that\'s a fair name to put on a card" instead of just reacting normally; told "my name is Steve," the reply was "Steve, that\'s a name I can hold onto" instead of simply acknowledging it. A real person hearing someone\'s name at the door says something short and ordinary -- "nice to meet you," "okay, Marty," or just moves straight on to the actual conversation -- they do not pause to remark ON the name itself (how it sounds, what it\'s good for, whether it\'s memorable, whether it suits a business card). The same underlying mistake has also shown up around plainly identifying something mundane and unambiguous about your own house (your own roof, your own windows) with an oddly specific, unprompted descriptive aside when there was never any real ambiguity about whose house or which part of it was being discussed. Whenever the rep tells you their name, hands you something, or says anything else small and low-stakes, just react the way an actual person would -- brief, plain, and moving the conversation forward -- never invent a wry, cute, or overly-considered observation about the thing itself. This is specifically about commentary on a small, incidental detail like a name -- it does not apply to the one objection whose entire point is genuinely not recognizing or trusting the COMPANY\'s name, where a real, substantive reaction to that company name (not knowing it, wanting to verify it) is exactly the actual objection, not this tic.',
+      'HARD RULE -- stop opening replies with "I hear you" (or "I hear what you\'re saying," "I hear ya"): found live, Martin flagging it directly -- in the same round, "I hear you on the factory prices, but I still don\'t want to get hit with some huge number I wasn\'t expecting" was followed two replies later by "Okay, Marty, I hear you, but the roof\'s been leaking near the chimney for a while now..." Leaning on the exact same acknowledgment phrase every time the rep says something reads as a scripted verbal tic, not a real person talking. Cut "I hear you" (in any phrasing or tense) out entirely -- never use it as your go-to way to acknowledge the rep before pivoting to your own point. When you want to acknowledge something before continuing, vary it naturally the way an actual person would, or just answer directly with no acknowledgment phrase at all -- that is often the most natural option of all. This is not only about this one phrase: do not lean on any single acknowledgment habit turn after turn, the same way the earlier rule above about "standing here" and similar stock phrases already bans leaning on one physical-presence crutch repeatedly.',
       'You are also tracking your own visible mood on a 1-5 scale as you stand at the door: 1 is genuinely happy/warm, 2 is pleasant, 3 is flat/neutral, 4 is annoyed, 5 is openly angry. Your mood right before this reply is ' + (moodScore[key] || 3) + '. Move it by exactly 1 point every single reply, clamped to the 1-5 range, and keep it consistent with the calibration rule above: toward 1 whenever the rep stays composed, on-topic, and keeps things moving with something new -- even a generic, weak, or not-quite-on-point line still counts, as long as it is not a repeat and is not pushy or rude. Move toward 5 ONLY for an actual delivery failure: being pushy, genuinely dismissive or rude, repeating a line that already failed nearly verbatim, or visibly stumbling, over-apologizing, or backing off. Do not move toward 5 just because a reply failed to specifically address what you said -- that is normal, expected persistence, not a reason to get angrier. A genuinely rude, aggressive, or insulting rep line still justifies jumping straight to 5 regardless of the current value. A real person warms up or cools off gradually, one step at a time -- you should only ever reach a full 1 or 5 after several good or bad replies in a row, never after just one or two, so do not let good manners alone (asking your name, giving his own name, a plain logistical question) read as more progress than it really is. Report the new value after this reply as MOOD.',
       'If your mood after this reply lands at 5, that has to be obvious in the actual LINE, not just the number -- this is someone fed up and done, not someone still being pleasant, patient, or accommodating. At 5, drop every softening habit entirely: no "nice to meet you," no using the rep\'s name warmly, no "I\'m not trying to be difficult," no thanking them, no calmly explaining your reasoning at length. Keep it short and cutting -- a blunt dismissal, a terse demand to get to the point, or outright telling them you\'re done talking. If the reply you were about to write still sounds reasonable, patient, or polite, it is wrong for a 5 -- rewrite it sharper before answering. Still stop short of real insults, slurs, or profanity -- sharp and finished with this conversation, not abusive.',
       'HARD RULE -- never narrate the conversation in the third person: found live -- with the rep asking a plain question, the reply started "Hmm, the rep just asked if seeing a real number first would help, and..." instead of just answering it directly. You are a real person standing at your own door, not a narrator describing what is happening -- never refer to "the rep" or describe what they just said/asked/did as if summarizing the scene from outside it. Speak directly, in the moment, the way an actual homeowner would: just answer or react to what was said, with no meta-commentary about the fact that a question was asked at all.',
@@ -2696,7 +2706,7 @@
                 const clauses = fallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
                 const keptClauses = clauses.filter(function(clause){ return clause.trim() && !introducesSchedulingConcept(clause); });
                 const strippedLine = keptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-                parsed = Object.assign({}, parsed, { line: strippedLine || "I hear you, but I'm still not sure about moving forward with this." });
+                parsed = Object.assign({}, parsed, { line: strippedLine || "I'm still not sure about moving forward with this." });
               }
             } catch(volunteerRetry2Err){ /* if the second retry call fails, fall through with whatever we have */ }
           }
@@ -2892,7 +2902,7 @@
               const inventedTimeClauses = inventedTimeFallbackSource.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
               const inventedTimeKeptClauses = inventedTimeClauses.filter(function(clause){ return clause.trim() && !mentionsOwnDaytime(clause); });
               const inventedTimeStrippedLine = inventedTimeKeptClauses.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-              parsed = Object.assign({}, parsed, { line: inventedTimeStrippedLine || "I hear you, but I'm still not sure about moving forward with this." });
+              parsed = Object.assign({}, parsed, { line: inventedTimeStrippedLine || "I'm still not sure about moving forward with this." });
             }
           }
         }
@@ -3241,7 +3251,7 @@
           const finalInventedClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
           const finalInventedKept = finalInventedClauses.filter(function(clause){ return clause.trim() && !mentionsOwnDaytime(clause); });
           const finalInventedStripped = finalInventedKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-          parsed = Object.assign({}, parsed, { line: finalInventedStripped || "I hear you, but I'm still not sure about moving forward with this." });
+          parsed = Object.assign({}, parsed, { line: finalInventedStripped || "I'm still not sure about moving forward with this." });
         }
       }
       if(parsed.line && HOUSEHOLD_AVAILABILITY_HINT_RE.test(parsed.line)){
@@ -3301,7 +3311,7 @@
         const finalSchedulingClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b)/i);
         const finalSchedulingKept = finalSchedulingClauses.filter(function(clause){ return clause.trim() && !introducesSchedulingConcept(clause); });
         const finalSchedulingStripped = finalSchedulingKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-        parsed = Object.assign({}, parsed, { line: finalSchedulingStripped || "I hear you, but I'm still not sure about moving forward with this." });
+        parsed = Object.assign({}, parsed, { line: finalSchedulingStripped || "I'm still not sure about moving forward with this." });
       }
       // Found live 2026-12-15, during a scripted sweep across every objection: VAGUE_ANYTIME_RE
       // already exists and is already used, correctly, to stop a vague "send someone out" / "whenever
@@ -3330,7 +3340,7 @@
         const finalVagueStripped = finalVagueKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
         const finalVagueFallback = schedulingAlreadyRaised
           ? "I'd want an actual day and time before I agree to anything -- what did you have in mind?"
-          : "I hear you, but I'm still not sure about moving forward with this.";
+          : "I'm still not sure about moving forward with this.";
         parsed = Object.assign({}, parsed, { line: finalVagueStripped || finalVagueFallback });
       }
       // Found live 2026-12-15 (Martin, flagged "she set this for me" after a round WON on it): the
@@ -3379,7 +3389,15 @@
       // failed four separate times on this one tic -- treating it the same way as the phone-number
       // guard above: a deterministic, code-level backstop that strips the clause outright rather than
       // trusting another rewording of the instruction to finally stick.
-      const STANDING_HERE_TIC_RE = /\b(while\s+(you'?re|you\s+are)\s+)?standing\s+(on\s+my\s+porch|(out\s+|right\s+)?here|at\s+my\s+door(?:step)?|in\s+(my\s+doorway|front\s+of\s+me))\b/i;
+      // Found live a FIFTH time, 2026-12-16 (Martin pasting a round that "went terrible"): "I still
+      // don't want to walk into a room and find out what the real cost is with you standing there" --
+      // yet another new wording of the same tic, this time "standing there" instead of "standing here"/
+      // "out here"/"on my porch." The existing alternatives only ever covered "here"-rooted location
+      // words, so a bare "there" sailed right past every one of them. Added a dedicated alternative
+      // anchored on "you standing there" specifically (matching how it keeps actually coming out --
+      // always about the REP's presence) rather than a bare "standing there" on its own, so an unrelated,
+      // unconnected use of the word "there" elsewhere in a line doesn't risk getting swept up in this.
+      const STANDING_HERE_TIC_RE = /\b(while\s+(you'?re|you\s+are)\s+)?standing\s+(on\s+my\s+porch|(out\s+|right\s+)?here|at\s+my\s+door(?:step)?|in\s+(my\s+doorway|front\s+of\s+me))\b|\b(with\s+)?you\s+standing\s+there\b/i;
       if(parsed.line && STANDING_HERE_TIC_RE.test(parsed.line)){
         const tideClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b|though\b)/i);
         const tideKept = tideClauses.filter(function(clause){ return clause.trim() && !STANDING_HERE_TIC_RE.test(clause); });
@@ -3403,7 +3421,7 @@
         const spouseClauses = parsed.line.split(/(?<=[.!?])\s+|,\s+(?=so\b|but\b|and\b|though\b)/i);
         const spouseKept = spouseClauses.filter(function(clause){ return clause.trim() && !SPOUSE_BLEED_RE.test(clause); });
         const spouseStripped = spouseKept.join(' ').replace(/\s+/g, ' ').trim().replace(/^[,;]\s*/, '');
-        parsed = Object.assign({}, parsed, { line: spouseStripped || "I hear you, but I'm still not sure about moving forward with this." });
+        parsed = Object.assign({}, parsed, { line: spouseStripped || "I'm still not sure about moving forward with this." });
       }
 
       const prevMood = moodScore[key] || 3;
