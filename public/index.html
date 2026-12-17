@@ -3893,26 +3893,32 @@
           .slice(0, -1)
           .some(function(m){ return SCHED_DECLINE_RE.test(m.text); });
         const repOfferStillOnTheTable = repEarlierOfferedDaytime && !homeownerDeclinedSince;
+        // Changed 2026-12-17 (Martin, after a live replay investigation): this used to set
+        // scenarioStatus[key] = 'closed' here -- an immediate, forced LOSS, with one of three
+        // hardcoded goodbye lines overwriting whatever the model actually wrote -- on ANY exchange
+        // where SOFTENING/RESOLVED came back without a locked time, a two-time-choice, a real direct
+        // question, or a standing earlier offer. Found live: this fires even on the rep's very FIRST
+        // reply of the round, the instant the model (correctly) marks an engaged, on-topic, textbook
+        // answer as SOFTENING, as long as her line simply hasn't gotten to scheduling language yet --
+        // which is completely normal that early, not a failure. Confirmed directly against the raw
+        // model output (bypassing all client JS) that the model was NOT closing the door here -- this
+        // code was the only thing doing that, overwriting a clean, cooperative reply with a canned
+        // "never mind, I'll pass." That directly contradicts this app's own stated design elsewhere
+        // ("showing real signs of opening up without fully reaching [a locked time] is SOFTENING, not
+        // RESOLVED") -- SOFTENING is supposed to be a real, ongoing, winnable state the round can sit
+        // in while the rep keeps working it, not something that gets killed the moment it appears
+        // without scheduling language attached. The sibling checks right below this one (hedge,
+        // non-commit, schedule-bounce, stall-defer, vague-anytime, and the semantic LOCKED/STALL
+        // check) already handle "not actually locked yet" correctly -- they downgrade back to
+        // 'holding' and let the round continue -- but none of them ever got a chance to run here,
+        // because this earlier, blunter check had already overwritten the status to 'closed' first.
+        // Fix: do the same thing those sibling checks do -- drop back to 'holding', not 'closed' --
+        // so a round that is correctly engaged but simply hasn't reached scheduling yet keeps going
+        // instead of ending. This does not touch any other ending condition (rudeness, capitulation,
+        // price-quoting, the turn cap, going stale) -- those are all separate checks elsewhere in this
+        // file and are untouched by this change.
         if(!exactTimeLockedThisExchange && !repOfferedTwoTimeChoice && !isRealDirectQuestion(text) && !repOfferStillOnTheTable){
-          scenarioStatus[key] = 'closed';
-          // Found live (Martin): this guard overrides the round to a forced loss AFTER the model's
-          // reply already got pushed into the transcript -- and the model wrote that reply thinking
-          // IT was winning the round, so it reads as cooperative and agreeable ("sure, put me down
-          // for that"), not as a door closing. Left alone, the bubble right above "[LOSS] the door
-          // closed there" directly contradicts it. Rewrite both the already-pushed bubble and
-          // parsed.line (so voice playback matches what's shown) to an actual, real goodbye instead,
-          // same spirit as the CAPITULATION_RE/PRICE_QUOTE_RE branches above choosing their own
-          // goodbye line rather than trusting whatever the model happened to write.
-          const noTimePinGoodbyeLines = [
-            "You know, let's just leave it there -- I don't think this is going to work out.",
-            "Actually, never mind -- I appreciate it, but I'll pass.",
-            "I don't think I'm going to do this after all -- but thanks anyway."
-          ];
-          const goodbyeLine = noTimePinGoodbyeLines[Math.floor(Math.random()*noTimePinGoodbyeLines.length)];
-          const lastHomeownerMsg = transcripts[key].slice().reverse().find(function(m){ return m.speaker === 'homeowner'; });
-          if(lastHomeownerMsg){ lastHomeownerMsg.text = goodbyeLine; lastHomeownerMsg.mood = 4; }
-          moodScore[key] = 4;
-          parsed = Object.assign({}, parsed, { line: goodbyeLine });
+          scenarioStatus[key] = 'holding';
         }
       }
       let hedgeDowngradedThisTurn = false;
