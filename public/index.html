@@ -202,6 +202,7 @@
 
   .hint-card{background:var(--surface);border:1px solid #c77d00;border-radius:12px;padding:14px 16px;font-size:0.88rem;line-height:1.55;white-space:pre-wrap}
   .hint-headline{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.08em;color:#c77d00;text-transform:uppercase;margin-bottom:6px}
+  .grading-label{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.08em;color:var(--accent);text-transform:uppercase;margin-bottom:6px}
   .hint-body{font-size:0.88rem;color:var(--fg);line-height:1.55}
 
   .banner{max-width:760px;margin:10px auto 0;padding:10px 14px;border-radius:10px;font-size:0.82rem;border:1px solid var(--danger);color:var(--danger);background:transparent}
@@ -1923,6 +1924,21 @@
         body.textContent = text;
         card.appendChild(headline);
         card.appendChild(body);
+      } else if(opts.gradingTyping){
+        // Added 2026-12-17 per Martin: getGrade()'s typing indicator used to be a plain homeowner
+        // bubble (bubbleRow('homeowner','',{typing:true})) -- it read as "the homeowner is about to
+        // reply," which is misleading, since what's actually coming back is the grade/coach feedback,
+        // not another line from her. This is a neutral, coach-styled card instead (reuses .coach-card
+        // so it visually matches the grade result that's about to replace it), labeled GRADING so
+        // it's clear what's actually happening.
+        card.className = 'coach-card';
+        const headline = document.createElement('div');
+        headline.className = 'grading-label';
+        headline.textContent = 'GRADING';
+        const body = document.createElement('div');
+        body.innerHTML = '<span class="typing"><span></span><span></span><span></span></span>';
+        card.appendChild(headline);
+        card.appendChild(body);
       } else {
         card.className = 'card';
         card.textContent = text;
@@ -2441,6 +2457,7 @@
       if(!houseScopingFacts[key]) houseScopingFacts[key] = rollScopingFacts(); // defensive: should already be rolled fresh by restartObjection, but guards against this ever being read before that has run
       const allScopingFacts = Object.keys(PRODUCTS).map(pid => houseScopingFacts[key][pid]).join(' ');
       rules.push('Background facts about your own house, true and consistent for this entire conversation: ' + allScopingFacts + ' If the rep asks a quantity or sizing question about your windows, your gutters, or your roof (how many, how big, how old, how much), answer consistently with whichever fact above actually applies, in your own words -- do not invent a different number (or, if that fact says you\'ve never actually counted/measured it, stay consistent with THAT instead -- a real "I don\'t know, honestly" is just as valid an answer as a specific number, and you should not suddenly invent a precise figure your own background fact says you don\'t have). You are not pre-committed to getting any one specific project done -- windows, gutters, and the roof are all just normal, real things about your house, so engage naturally with whichever one the rep actually asks about, and do not steer the conversation toward a different one yourself. This matters even more across these three real-world trade buckets specifically, since most companies only do one of them: (1) windows, doors, trim; (2) gutters, gutter guards, downspouts; (3) roofing, siding. Once the conversation has actually landed on one of these buckets -- the rep asked about it, or you\'ve already mentioned something in it -- do not be the one to spontaneously bring up a problem from a DIFFERENT bucket nobody has raised yet (found live: asked only about windows, the reply volunteered an unprompted downspout problem -- unrealistic, since a window company usually doesn\'t even touch gutters). Reactively answering a direct question about a different bucket if the rep actually asks one is completely fine; self-introducing one on your own is what this rule bans. Found live 2026-12-16: asked specifically "what concerns you most about your roof?", the reply described a window-seal draft problem instead -- answering a completely different bucket than the one actually asked about, as if the question had been generic rather than specific. If the rep\'s CURRENT line names one of these three buckets specifically (your windows, your gutters, your roof), your answer has to actually be about THAT bucket -- never swap in a different bucket\'s detail just because it also happens to be true about your house, even if it feels like a more natural or interesting thing to bring up. Only answer about a different bucket than the one just asked about if the rep\'s own line is genuinely general (not naming any one of the three) or directly asks about that other bucket instead.');
+      rules.push('HARD RULE -- found live 2026-12-17: the rep\'s opening line named their company ("Rock River roofing & exteriors") and mentioned generic "damage...from the storm" -- nothing about the house itself, no specific part of it, just a company name that happens to contain a trade word and a vague reference to storm damage in general. Your very first reply still invented a brand-new, specific detail nobody had raised yet -- "what did you notice about my gutters" -- as if gutters had already been part of the conversation, when nothing (not the rep, not any background fact above, not a planted detail) had put that specific category in play yet. A company name containing a trade word, or a vague mention of "damage," "the storm," or "your property" with no specific part of the house named, does NOT count as the rep raising that category -- it is still genuinely general. When the rep\'s line is genuinely general like that, do not be the one who picks a specific, specific category (windows, gutters, or roofing/siding) out of thin air and runs with it as if it were already established -- react to what was actually said in general terms instead ("what kind of damage, exactly?", "what did you notice?"), or ask a real clarifying question, and let the rep (or your own background facts, once the conversation actually gets there) be what decides which specific part of the house this conversation is about. This matters most on your very first reply in a round, before there has been any real back-and-forth -- that is exactly when there is nothing yet to responsibly improvise from, so stay general until the rep actually gives you something specific to react to.');
       rules.push('HARD RULE -- found live three times now, and the pattern kept getting worse, not better, because earlier fixes to this exact problem kept quoting the offending phrase as an example, which only taught you to reach for it even more. Round one: asked for a ballpark price, the reply correctly refused to guess a number, then immediately repeated the rep\'s literal question back as its own sentence before reciting the exact quantity fact -- two disconnected, scripted-sounding halves stapled together. Round two: on a conversation where the rep never even mentioned price at all (just an ordinary quantity question), the reply tacked on an unprompted refusal to name a price anyway -- a complete non-sequitur. Round three: asked about a competitor\'s quote (nothing to do with pricing her own job at all), the reply declined to share it while gratuitously mentioning exactly where the rep was physically standing -- the same verbal reflex showing up in a THIRD unrelated context. Three concrete fixes: (1) Never repeat or echo the rep\'s question back as your own line before answering it -- just answer directly, in your own words, as part of ONE natural, flowing reply. (2) Only decline to name your own price/number because the rep is physically present when the rep\'s CURRENT line actually just asked you for a price, cost, or dollar figure -- never attach a refusal like that to an unrelated quantity, scheduling, competitor-quote, or qualifying question. (3) Most important -- stop reaching for any single stock phrase about where the rep is standing or what you will or will not discuss "right now"/"standing here" as a recurring verbal crutch across different replies. A real person does not have one rehearsed aside they recite every time they decline something; when you need to decline or deflect, use plain, ordinary, DIFFERENT wording each time, and most of the time do not reference the rep\'s physical presence at all -- just say what you will or will not do, the way an actual person talks. When you ARE pushing back on something real in the same reply as a factual answer, the two have to read as one continuous thought in a matching tone, not a flat fact recited right after an unrelated refusal.');
       if(plantedFactWillHappen[key] && repTurnsSoFar >= 2){
         // Only told to the model starting on the rep's 2nd reply -- it cannot introduce a detail
@@ -4007,7 +4024,11 @@
     stopDictationIfListening();
     const key = current;
     busy = true; gradeBtn.disabled = true;
-    const typingRow = bubbleRow('homeowner', '', {typing:true});
+    // Changed 2026-12-17 per Martin: this used to be bubbleRow('homeowner','',{typing:true}), which
+    // rendered as a HOMEOWNER-labeled bubble -- looked exactly like she was about to send another
+    // line, when what's actually coming back is the grade. See the gradingTyping branch in
+    // bubbleRow() above.
+    const typingRow = bubbleRow('system', '', {gradingTyping:true});
     logEl.appendChild(typingRow); main_scroll();
     try{
       // Per Martin, 2026-12-16 (his fiancee's own feedback): the grade card was visibly cutting off
