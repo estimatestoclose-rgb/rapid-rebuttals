@@ -488,14 +488,18 @@ async function handleReply(req, res) {
   // long-random ADMIN_TOKEN header as /api/log-query (not a logged-in admin session/account, so this
   // never requires granting any account extra privileges) -- a request without that header gets the
   // normal, cheap, no-thinking Haiku behavior with these fields silently ignored.
-  let modelOverride, thinkingBudgetOverride;
+  // Found live 2026-12-17: this model generation (Haiku 5.5 / Sonnet 5.5+) uses "adaptive" thinking
+  // with an output_config.effort knob (low/medium/high/xhigh/max) instead of the older
+  // thinking.type:"enabled" + a manual budget_tokens -- that older shape is flatly rejected (400) on
+  // this model. So the test override takes an effort level, not a token budget.
+  const VALID_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+  let modelOverride, thinkingEffortOverride;
   if (isAuthorizedAdmin(req)) {
     if (typeof parsed.testModel === 'string' && parsed.testModel.trim()) {
       modelOverride = parsed.testModel.trim();
     }
-    if (parsed.testThinkingBudget !== undefined) {
-      const budget = Number(parsed.testThinkingBudget);
-      if (Number.isFinite(budget) && budget >= 1024) thinkingBudgetOverride = Math.round(budget);
+    if (typeof parsed.testThinkingEffort === 'string' && VALID_EFFORT_LEVELS.includes(parsed.testThinkingEffort)) {
+      thinkingEffortOverride = parsed.testThinkingEffort;
     }
   }
 
@@ -515,20 +519,19 @@ async function handleReply(req, res) {
       maxTokens = Math.max(MIN_ALLOWED_TOKENS, Math.min(MAX_ALLOWED_TOKENS, Math.round(requested)));
     }
   }
-  // Extended thinking requires max_tokens to leave real room beyond the thinking budget itself, or
-  // the model burns the whole ceiling thinking and never emits the actual reply (see the comment on
-  // "thinking: disabled" below) -- so a thinking-budget test override also lifts the ceiling to fit it,
+  // max_tokens is a hard cap on thinking + visible response combined (billing follows actual tokens
+  // used, not this cap) -- so a thinking-effort test override lifts the ceiling well clear of it,
   // independent of the normal MAX_ALLOWED_TOKENS clamp above (admin-only, see override block above).
-  if (thinkingBudgetOverride) {
-    maxTokens = Math.max(maxTokens, thinkingBudgetOverride + 300);
+  if (thinkingEffortOverride) {
+    maxTokens = Math.max(maxTokens, 2000);
   }
 
   console.log('[reply] incoming prompt, ' + prompt.length + ' chars, max_tokens=' + maxTokens
     + (modelOverride ? ', model_override=' + modelOverride : '')
-    + (thinkingBudgetOverride ? ', thinking_budget_override=' + thinkingBudgetOverride : ''));
+    + (thinkingEffortOverride ? ', thinking_effort_override=' + thinkingEffortOverride : ''));
 
   try {
-    const text = await callAnthropic(prompt, maxTokens, '[reply]', { model: modelOverride, thinkingBudget: thinkingBudgetOverride });
+    const text = await callAnthropic(prompt, maxTokens, '[reply]', { model: modelOverride, thinkingEffort: thinkingEffortOverride });
     sendJson(res, 200, { text });
   } catch (err) {
     if (err && err.upstreamStatus) {
@@ -547,8 +550,8 @@ async function handleReply(req, res) {
 async function callAnthropic(prompt, maxTokens, logTag, overrides) {
   logTag = logTag || '[anthropic]';
   overrides = overrides || {};
-  // overrides.model / overrides.thinkingBudget: admin-only test hooks (see handleReply) for A/B
-  // checking whether a different model or extended thinking changes reply quality/compliance.
+  // overrides.model / overrides.thinkingEffort: admin-only test hooks (see handleReply) for A/B
+  // checking whether a different model or adaptive thinking changes reply quality/compliance.
   // Never set from a normal request -- both default to this app's normal, cheap, no-thinking Haiku
   // behavior when omitted.
   const body = {
@@ -557,10 +560,16 @@ async function callAnthropic(prompt, maxTokens, logTag, overrides) {
     // Haiku 5.5 does invisible "thinking" by default, and those tokens count against max_tokens --
     // on a long prompt (this app's prompts grow every turn as the transcript builds up) it can burn
     // the whole budget thinking and never produce the actual reply. This app needs short roleplay
-    // lines, not multi-step reasoning, so thinking is switched off entirely by default.
-    thinking: overrides.thinkingBudget ? { type: 'enabled', budget_tokens: overrides.thinkingBudget } : { type: 'disabled' },
+    // lines, not multi-step reasoning, so thinking is switched off entirely by default. When a test
+    // override asks for it, this model generation uses "adaptive" thinking plus an output_config.effort
+    // level (low/medium/high/xhigh/max) rather than the older thinking.type:"enabled" + budget_tokens
+    // shape, which this model rejects outright (400: "thinking.type.enabled is not supported").
+    thinking: overrides.thinkingEffort ? { type: 'adaptive' } : { type: 'disabled' },
     messages: [{ role: 'user', content: prompt }]
   };
+  if (overrides.thinkingEffort) {
+    body.output_config = { effort: overrides.thinkingEffort };
+  }
   const upstream = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
