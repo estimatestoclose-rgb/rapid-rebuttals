@@ -620,33 +620,41 @@ async function callAnthropic(prompt, maxTokens, logTag, overrides) {
 // stuck): swapped the demo objection from "Not Interested" to "Already Have a Quote" -- its
 // winning move (acknowledge the other quote, no arguing, offer a free no-pressure second look,
 // ask for a day/time) is close to instinctive even for a visitor who has never used the app,
-// unlike "not interested," which needs a specific local-hook technique to go anywhere. Persona and
-// win bar below are adapted straight from that objection's real entry in OBJECTIONS
-// (already_got_quote) in public/index.html, just trimmed for a 3-line demo.
+// unlike "not interested," which needs a specific local-hook technique to go anywhere.
 //
 // Also removed the old hard ban on ever resolving ("the realistic best case is softening, not a
 // yes") -- that made the demo structurally unwinnable no matter which objection it used or how
 // well the rep played it, which directly worked against the whole point of showing a first-time
 // visitor a real win. STATUS can now report RESOLVED, gated by the same genuinely-earned bar the
 // real objection uses (a specific day/time, asked for without arguing or pressuring), not a freebie.
+//
+// Changed again 2026-12-17 per Martin: swapped the demo objection a second time, from "Already Have
+// a Quote" to "I Can't Afford It Right Now" (cant_afford_it in public/index.html, same voice bucket
+// -- "rounded"/Linda -- so no avatar change needed on the landing page). Persona and win bar below
+// are adapted straight from that objection's real entry in OBJECTIONS, same as before, just trimmed
+// for a 3-line demo.
 const DEMO_MAX_TURNS = 3;
 const DEMO_MAX_LINE_CHARS = 300;
 const DEMO_PERSONA = 'You are playing a homeowner who just opened the front door for a sales rep who knocked ' +
-  'unannounced. You recently had another company out for an estimate on a similar home-improvement project. ' +
-  'You are not shopping for a debate on your doorstep, and you are not looking for a reason to shut this down ' +
-  'either -- you only get guarded if the rep actually argues with you, bad-mouths the other company, or ' +
-  'pressures you to decide or compare numbers right now, not just because they keep the conversation going. ' +
-  'You soften, and can even agree to a specific day and time for a free, no-pressure second look or backup ' +
-  'estimate, if the rep acknowledges you already have something lined up without arguing, frames the second ' +
-  'opinion as easy and no-obligation, and asks for a quick, specific day and time (or your name and phone ' +
-  'number) to set it up. Keep it realistic and brief: 1-2 sentences, like real doorstep dialogue, never a speech.';
+  'unannounced. You genuinely know this project needs to get done, but you are worried about the cost, and you ' +
+  'are being upfront about that rather than using it as a brush-off. You are not shopping for a debate on your ' +
+  'doorstep, and you are not looking for a reason to shut this down either -- you only get guarded if the rep ' +
+  'pushes you toward a financing or purchase decision on the spot, treats a free estimate as if it were the ' +
+  'same thing as buying, or guilt-trips you about needing the work, not just because they keep the conversation ' +
+  'going. You soften, and can even agree to a specific day and time for a free, no-obligation estimate, if the ' +
+  'rep acknowledges the money worry as real without brushing past it, draws a clear line between a free ' +
+  'estimate (costs nothing, commits you to nothing) and actually deciding to buy or finance anything today, and ' +
+  'asks for a quick, specific day and time to come back and take a look. Keep it realistic and brief: 1-2 ' +
+  'sentences, like real doorstep dialogue, never a speech.';
 const DEMO_RULES = [
   'Never break character, never mention being an AI, a model, or a demo.',
   'Stay polite and human the whole time, even under repetition -- no insults, no slamming the door.',
-  'Only report RESOLVED if the rep has genuinely earned it: a specific day and time for a free second look or ' +
-    'backup estimate, asked for without arguing or bad-mouthing the other company, and without pressuring you ' +
-    'to decide anything today. A vague offer ("we could maybe swing by sometime"), a pushy or scripted-sounding ' +
-    'line, or an ask with no actual day/time attached does not earn it -- stay at HOLDING or SOFTENING instead.',
+  'Only report RESOLVED if the rep has genuinely earned it: a specific day and time for a free, no-obligation ' +
+    'estimate, asked for only after acknowledging the money concern as real and drawing a clear line between the ' +
+    'free estimate and an actual purchase/financing decision -- without pressuring you to decide anything about ' +
+    'money today. A vague offer ("we could maybe swing by sometime"), a pushy or scripted-sounding line, an ask ' +
+    'with no actual day/time attached, or a line that just brushes past the money worry and insists it\'s ' +
+    'affordable does not earn it -- stay at HOLDING or SOFTENING instead.',
   'Reply in exactly this format and nothing else:\nLINE: <your one spoken line, in character>\nSTATUS: HOLDING or SOFTENING or RESOLVED'
 ].join('\n\n');
 
