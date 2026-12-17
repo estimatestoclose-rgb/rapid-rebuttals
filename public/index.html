@@ -1390,6 +1390,7 @@ const OBJECTIONS = {
   let dictationBase = "";
   let dictationSuppressed = false;
   let silenceTimer = null;
+  let micIdleTimer = null;
   let micOptedIn = false; // true once the rep has manually used the mic at least once this session
   let screen = "home"; // home | drill
   let current = null;
@@ -1447,6 +1448,17 @@ const OBJECTIONS = {
   // open/introduction legitimately has no question yet).
   const STALE_TURN_LIMIT = 3;
   const SILENCE_MS = 2000; // level 1: auto-send the rep's line after this many ms of mic silence
+  // Added 2026-12-17 per Martin: the mic (continuous:true, see createWebDictation below) has no native
+  // stop condition of its own -- SILENCE_MS above only auto-sends once something has actually been said
+  // and interim text exists; if the rep presses the mic and then nothing is said at all (steps away,
+  // gets pulled into an unrelated real conversation), it just keeps listening indefinitely. Real,
+  // flagged concern, not just a UX nit: a forgotten open mic can pick up whatever's actually happening
+  // in the room. This is a separate, independent timer: it resets on ANY mic activity (partial or final
+  // result) same as SILENCE_MS does, but where SILENCE_MS fires a few seconds after speech stops to send
+  // what was said, this one fires only after a much longer stretch of total silence and just shuts the
+  // mic off -- same as the rep pressing the button to turn it off themselves. Starting conservative at
+  // 20s per Martin's own suggestion; easy to tune if real use shows it should be shorter or longer.
+  const MIC_IDLE_TIMEOUT_MS = 20000;
   const AUTO_ADVANCE_ENABLED = false; // TEMP: flip back to true to restore auto-advance after a win -- off for now so transcripts stay on screen to copy
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
   let autoAdvanceInterval = null;
@@ -1513,6 +1525,7 @@ const OBJECTIONS = {
   micCallout.addEventListener('click', dismissMicCallout);
   function stopDictationIfListening(){
     clearTimeout(silenceTimer);
+    clearTimeout(micIdleTimer);
     if(dictation && listening){
       dictationSuppressed = true;
       try{ dictation.stop().catch(()=>{}); } catch(e){}
@@ -1529,6 +1542,17 @@ const OBJECTIONS = {
       try{ dictation.stop().catch(()=>{}); } catch(e){}
       sendRepLine();
     }, SILENCE_MS);
+  }
+
+  // See MIC_IDLE_TIMEOUT_MS above. Resets on every mic start and every bit of actual speech activity;
+  // if it ever fires, that means 20s passed with the mic open and nothing said at all, so shut it off
+  // the same way stopDictationIfListening does for every other "turn the mic off" path.
+  function resetMicIdleTimer(){
+    clearTimeout(micIdleTimer);
+    micIdleTimer = setTimeout(()=>{
+      if(!listening || dictationSuppressed) return;
+      stopDictationIfListening();
+    }, MIC_IDLE_TIMEOUT_MS);
   }
 
   function speakLine(key, text, opts){
@@ -4723,6 +4747,7 @@ const OBJECTIONS = {
         inputEl.value = dictationBase + sep + text;
         autosize();
         resetSilenceTimer();
+        resetMicIdleTimer();
       });
       dictation.onFinal(({text})=>{
         if(dictationSuppressed) return;
@@ -4731,8 +4756,13 @@ const OBJECTIONS = {
         inputEl.value = dictationBase;
         autosize();
         resetSilenceTimer();
+        resetMicIdleTimer();
       });
-      dictation.onState(({state})=>{ listening = state === 'listening'; if(!listening){ clearTimeout(silenceTimer); } renderVoiceUI(); });
+      dictation.onState(({state})=>{
+        listening = state === 'listening';
+        if(listening){ resetMicIdleTimer(); } else { clearTimeout(silenceTimer); clearTimeout(micIdleTimer); }
+        renderVoiceUI();
+      });
     } else {
       dictationState = 'not_granted'; // browser doesn't support speech recognition (e.g. Firefox)
     }

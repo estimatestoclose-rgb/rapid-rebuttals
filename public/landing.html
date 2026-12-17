@@ -459,6 +459,23 @@
   // arming the mic callout timer while the whole composer is still hidden behind the play gate.
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var recognition = null, listening = false, micOptedIn = false;
+  // Added 2026-12-17 per Martin, same change made in public/index.html: the mic has no hard ceiling of
+  // its own on how long it stays open once listening -- a visitor could press it, say nothing further,
+  // and it just keeps listening. Low-risk here specifically (recognition.continuous is false, so most
+  // browsers already auto-stop on their own after a few seconds of silence, and the demo only runs 3
+  // lines), but added anyway for the same real reason as the main app: no mic should ever be able to
+  // stay open indefinitely with nothing actually said. Resets on any recognized speech; fires only after
+  // a stretch of total silence while listening, and just stops the mic the same way pressing the button
+  // again does.
+  var MIC_IDLE_TIMEOUT_MS = 20000;
+  var micIdleTimer = null;
+  function resetMicIdleTimer(){
+    clearTimeout(micIdleTimer);
+    micIdleTimer = setTimeout(function(){
+      if (!listening) return;
+      try { recognition.stop(); } catch (e) {}
+    }, MIC_IDLE_TIMEOUT_MS);
+  }
   var MIC_CALLOUT_SEEN_KEY = 'rrLandingMicCalloutSeen';
   var micCalloutDismissed = false;
   try { micCalloutDismissed = localStorage.getItem(MIC_CALLOUT_SEEN_KEY) === '1'; } catch (e) {}
@@ -475,6 +492,7 @@
     listening = on;
     demoMicBtn.classList.toggle('listening', on);
     demoMicBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on) { resetMicIdleTimer(); } else { clearTimeout(micIdleTimer); }
   }
 
   // Same process as the logged-in app's maybeAutoStartMic() in public/index.html: once the visitor
@@ -503,6 +521,7 @@
     recognition.interimResults = true;
     recognition.lang = 'en-US';
     recognition.onresult = function(e){
+      resetMicIdleTimer();
       var text = '';
       for (var i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; }
       demoInput.value = text;
