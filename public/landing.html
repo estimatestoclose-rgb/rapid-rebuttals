@@ -62,7 +62,8 @@
      CSS mouth-flap loop toggled for a short window sized to the reply's length -- not wired to real
      text-to-speech like the logged-in app's speakingKey mechanism, to avoid autoplay/audio-permission
      friction for an anonymous first-time visitor on their phone. Linda is the correct persona here
-     because already_got_quote's voice ("rounded") maps to her in the real app's VOICE_PROFILE. */
+     because cant_afford_it's voice ("rounded") maps to her in the real app's VOICE_PROFILE -- same
+     voice bucket already_got_quote used before the 2026-12-17 swap below, so no avatar change needed. */
   .msg-row{display:flex;align-items:flex-end;gap:8px;max-width:92%}
   .msg-row.homeowner{align-self:flex-start}
   .msg-row.homeowner .bubble.homeowner{max-width:100%}
@@ -137,7 +138,7 @@
   <div class="demo-card" id="demoCard">
     <div class="demo-head">
       <h2>Try it right now &mdash; no account needed</h2>
-      <p>You just knocked. They already have a quote from someone else. Turn it into a second look.</p>
+      <p>You just knocked. They say they can't afford it right now. Turn it into a booked free estimate.</p>
     </div>
     <div class="demo-log" id="demoLog">
       <div class="msg-row homeowner">
@@ -145,7 +146,7 @@
           <img src="/avatars/linda-closed-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-closed">
           <img src="/avatars/linda-open-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-open">
         </div>
-        <div class="bubble homeowner">Oh &mdash; we just had someone else out here for an estimate already.</div>
+        <div class="bubble homeowner">Honestly, I know I need it, but I can't afford it right now.</div>
       </div>
     </div>
     <div id="demoComposerWrap">
@@ -170,7 +171,7 @@
 <script>
 (function(){
   var MAX_TURNS = 3;
-  var transcript = [{ who: 'homeowner', text: "Oh -- we just had someone else out here for an estimate already." }];
+  var transcript = [{ who: 'homeowner', text: "Honestly, I know I need it, but I can't afford it right now." }];
   var turnCount = 0;
   var ended = false;
 
@@ -258,7 +259,7 @@
     ended = true;
     demoComposerWrap.hidden = true;
     demoWrapText.textContent = won
-      ? "Booked! That's exactly how a no-pressure second opinion gets you in the door. Real rounds go further \u2014 with grading, coaching, and a full set of objections."
+      ? "Booked! That's exactly how you get the free estimate locked in without pressuring her on money. Real rounds go further \u2014 with grading, coaching, and a full set of objections."
       : "That's the 3-line demo. Real rounds go further \u2014 with grading, coaching, and a full set of objections.";
     demoWrap.hidden = false;
   }
