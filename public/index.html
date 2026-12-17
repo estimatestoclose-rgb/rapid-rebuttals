@@ -47,11 +47,15 @@
   h1{font-size:1.25rem;margin:0 0 2px;text-transform:uppercase}
   .subtitle{font-size:0.8rem;color:var(--fg-muted);margin:0 0 4px}
   .drill-title-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  /* On the home screen the title/back-button here are hidden, so this row is really just the
+     live-score pill sitting right under the hero banner -- give it a little clearance from the
+     banner above instead of crowding the Account/Log out text right above it. */
+  header:not(.drill-mode) .drill-title-row{margin-top:10px}
   .back-link{background:var(--surface);border:1.5px solid var(--accent);color:var(--accent);font-size:0.78rem;cursor:pointer;padding:8px 16px 8px 12px;text-align:left;font-weight:700;border-radius:999px;display:inline-flex;align-items:center;gap:6px;font-family:"Barlow",sans-serif;letter-spacing:.01em}
   .back-link svg{width:15px;height:15px;flex:0 0 auto}
 
   .brief{max-width:760px;margin:16px auto 0}
-  .brief-callout{display:flex;gap:10px;align-items:flex-start;background:#eaf2ff;border:1px solid #cfe0fb;border-radius:12px;padding:12px 14px}
+  .brief-callout{display:flex;gap:10px;align-items:flex-start;background:#eaf2ff;border:1px solid #cfe0fb;border-radius:12px;padding:10px 14px}
   .brief-callout .bulb-circle{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:#dbe8ff;color:var(--accent);display:flex;align-items:center;justify-content:center}
   .brief-callout .bulb-circle svg{width:17px;height:17px}
   .brief-callout .brief-text{font-size:0.74rem;color:var(--fg-muted);line-height:1.5}
@@ -98,6 +102,11 @@
     .stats-row{justify-content:center}
   }
   .mode-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:0.82rem;color:var(--fg-muted)}
+  /* Per Martin, 2026-12-17: replaying an already-cleared objection shows the full "What to listen
+     for" brief box AND the Hard Mode row at the same time (Hard Mode only appears once you've beaten
+     that objection at least once) -- neither had any margin between them, so they ran straight into
+     each other. Give the row its own breathing room above it. */
+  #hardModeRow{margin-top:12px}
   .verify-banner{background:#fff6e5;border:1px solid #f2dca3;color:#8a5a00;font-size:0.78rem;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.4}
   .verify-banner a{color:#8a5a00;font-weight:700;text-decoration:underline}
   .toggles-col{display:flex;flex-direction:column;gap:6px;flex:0 0 auto}
@@ -204,6 +213,12 @@
 
   .hint-card{background:var(--surface);border:1px solid #c77d00;border-radius:12px;padding:14px 16px;font-size:0.88rem;line-height:1.55;white-space:pre-wrap}
   .hint-headline{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.08em;color:#c77d00;text-transform:uppercase;margin-bottom:6px}
+  /* Per Martin, 2026-12-17: the one-more-turn grace notices ("she's wavering", "new concern raised")
+     were rendering as a plain grey dashed system card -- same as routine scenario-loaded text -- and
+     easy to miss even though it's a real, actionable heads-up. Reuses the same amber "pay attention"
+     color already established by .hint-card, just with its own headline/copy. */
+  .grace-card{background:var(--surface);border:1px solid #c77d00;border-radius:12px;padding:14px 16px;font-size:0.88rem;line-height:1.55;white-space:pre-wrap}
+  .grace-headline{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.08em;color:#c77d00;text-transform:uppercase;margin-bottom:6px}
   .grading-label{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.72rem;letter-spacing:.08em;color:var(--accent);text-transform:uppercase;margin-bottom:6px}
   .hint-body{font-size:0.88rem;color:var(--fg);line-height:1.55}
 
@@ -258,7 +273,11 @@
   .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
   .hero-title .accent{color:var(--hero-accent)}
   .hero-tagline{margin-top:14px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
-  .hero-right-col{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-top:40px}
+  /* Per Martin, 2026-12-17: on the home screen, this block (the blurb + Account + Log out) sat
+     right at the bottom of the hero banner, almost touching the live-score pill that renders just
+     below the banner in .drill-title-row -- cramped, no breathing room. margin-top:40px was pushing
+     it down toward that edge; tightened so it sits higher in the banner instead. */
+  .hero-right-col{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-top:20px}
   .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em}
   .hero-blurb b{color:#fff;display:block}
   @media (max-width:520px){ .hero-blurb{display:none} }
@@ -1968,6 +1987,15 @@ const OBJECTIONS = {
         body.textContent = text;
         card.appendChild(headline);
         card.appendChild(body);
+      } else if(opts.grace){
+        card.className = 'card grace-card';
+        const headline = document.createElement('div');
+        headline.className = 'grace-headline';
+        headline.textContent = 'ONE MORE SHOT';
+        const body = document.createElement('div');
+        body.textContent = text;
+        card.appendChild(headline);
+        card.appendChild(body);
       } else if(opts.gradingTyping){
         // Added 2026-12-17 per Martin: getGrade()'s typing indicator used to be a plain homeowner
         // bubble (bubbleRow('homeowner','',{typing:true})) -- it read as "the homeowner is about to
@@ -2086,7 +2114,7 @@ const OBJECTIONS = {
     for(let i = msgs.length - 1; i >= 0; i--){ if(msgs[i].speaker === 'homeowner'){ lastHomeownerIdx = i; break; } }
     msgs.forEach((m,i)=>{
       const talking = i === lastHomeownerIdx && speakingKey === current;
-      messagesWrap.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, gradeLetter:m.gradeLetter, win:m.win, loss:m.loss, hint:m.hint, mood:m.mood, talking}));
+      messagesWrap.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, gradeLetter:m.gradeLetter, win:m.win, loss:m.loss, hint:m.hint, grace:m.grace, mood:m.mood, talking}));
     });
     logEl.scrollTop = logEl.scrollHeight;
     main_scroll();
@@ -4080,10 +4108,10 @@ const OBJECTIONS = {
         }
         if(hedgeDowngradedThisTurn && !graceGranted[key]){
           graceGranted[key] = true;
-          transcripts[key].push({speaker:'system', text:"She's wavering, not committed -- one more confident line to lock in that exact day/time before this round ends."});
+          transcripts[key].push({speaker:'system', grace:true, text:"She's wavering, not committed -- one more confident line to lock in that exact day/time before this round ends."});
         } else if(grantNewConcernGrace){
           graceGranted[key] = true;
-          transcripts[key].push({speaker:'system', text:"She just raised something new -- one more turn to actually respond to it before this round ends."});
+          transcripts[key].push({speaker:'system', grace:true, text:"She just raised something new -- one more turn to actually respond to it before this round ends."});
         } else {
           ended[key] = true;
           transcripts[key].push({speaker:'system', text:'You ran out of turns without a clear answer. Get your grade below to see what to change, or reset to try again.', loss:true});
