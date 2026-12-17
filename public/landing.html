@@ -60,21 +60,27 @@
   /* Added 2026-12-16 per Martin ("should we include the avatar so they get the full experince?") --
      ports the real app's photo avatar (closed/open-mouth PNG pair -> small WebP versions made for this
      page, ~4KB each instead of the full-size ~300KB originals, since this is a first-impression page
-     on mobile and the avatar only ever renders small here) next to each homeowner line. "Talking" is a
-     CSS mouth-flap loop toggled for a short window sized to the reply's length -- not wired to real
-     text-to-speech like the logged-in app's speakingKey mechanism, to avoid autoplay/audio-permission
-     friction for an anonymous first-time visitor on their phone. Linda is the correct persona here
-     because cant_afford_it's voice ("rounded") maps to her in the real app's VOICE_PROFILE -- same
-     voice bucket already_got_quote used before the 2026-12-17 swap below, so no avatar change needed. */
+     on mobile and the avatar only ever renders small here) next to each homeowner line. Linda is the
+     correct persona here because cant_afford_it's voice ("rounded") maps to her in the real app's
+     VOICE_PROFILE -- same voice bucket already_got_quote used before the 2026-12-17 swap below, so no
+     avatar change needed.
+     Redesigned 2026-12-17 per Martin: match how the real app actually shows her -- ONE big sticky
+     avatar the whole round (see .sticky-avatar/.avatar.photo in the logged-in app), not a small photo
+     repeated next to every line. Also now wired to REAL text-to-speech (window.speechSynthesis, the
+     exact same engine/voice-picking logic as the logged-in app -- see createWebTTS() below), not just
+     a length-based mouth-flap guess. The earlier version deliberately avoided real audio here to dodge
+     browser autoplay/audio-permission blocks for an anonymous visitor -- the new "PUSH TO PLAY" gate
+     below solves that cleanly: speak() now only ever fires from inside that button's own click handler
+     (the opening line) or as a direct result of the rep's own Send/mic action, both genuine user
+     gestures, so it's not an autoplay case at all. */
+  .demo-avatar-big{width:132px;height:132px;border-radius:20px;overflow:hidden;position:relative;margin:0 auto 14px;box-shadow:0 10px 24px -10px rgba(22,35,58,0.35)}
+  .demo-avatar-big img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
+  .demo-avatar-big img.mouth-open{opacity:0}
+  .demo-avatar-big.talking img.mouth-open{animation:mouth-flap .55s steps(1,end) infinite}
+  @keyframes mouth-flap{0%,100%{opacity:0}50%{opacity:1}}
+  @media (prefers-reduced-motion: reduce){.demo-avatar-big.talking img.mouth-open{animation:none;opacity:0}}
   .msg-row{display:flex;align-items:flex-end;gap:8px;max-width:92%}
   .msg-row.homeowner{align-self:flex-start}
-  .msg-row.homeowner .bubble.homeowner{max-width:100%}
-  .avatar-mini{width:40px;height:40px;border-radius:50%;overflow:hidden;position:relative;flex:0 0 auto;box-shadow:0 1px 3px rgba(22,35,58,0.18)}
-  .avatar-mini img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:top center;display:block}
-  .avatar-mini img.mouth-open{opacity:0}
-  .avatar-mini.talking img.mouth-open{animation:mouth-flap .55s steps(1,end) infinite}
-  @keyframes mouth-flap{0%,100%{opacity:0}50%{opacity:1}}
-  @media (prefers-reduced-motion: reduce){.avatar-mini.talking img.mouth-open{animation:none;opacity:0}}
   .demo-thinking{font-size:0.78rem;color:var(--fg-muted);align-self:flex-start;padding:4px 2px}
   #demoComposerWrap{position:relative}
   .demo-composer{display:flex;gap:8px}
@@ -95,6 +101,16 @@
   @media (prefers-reduced-motion: reduce){.demo-mic-btn.unused::before{animation:none;display:none}}
   .demo-mic-callout{position:absolute;bottom:calc(100% + 10px);left:0;max-width:210px;background:var(--fg);color:#fff;font-size:0.76rem;line-height:1.35;font-weight:600;padding:8px 11px;border-radius:10px;box-shadow:0 4px 14px rgba(22,35,58,0.28);z-index:6;cursor:pointer}
   .demo-mic-callout::after{content:"";position:absolute;top:100%;left:17px;border:7px solid transparent;border-top-color:var(--fg)}
+  /* Added 2026-12-17 per Martin: gate the demo behind an explicit "push to play" moment instead of
+     dropping the visitor straight into a mid-conversation state -- same green used for "PLAY!" on the
+     real app's home screen (.pick-heading-link, #16a34a), so it reads as the same product/action. This
+     tap is also what makes the real-voice opening line below legal to autoplay -- see the big comment
+     on .demo-avatar-big above. */
+  .demo-play-gate{text-align:center;padding:8px 0 4px}
+  .demo-play-btn{display:inline-flex;align-items:center;gap:8px;background:#16a34a;color:#fff;border:none;border-radius:999px;padding:14px 28px;font-weight:700;font-size:0.95rem;letter-spacing:.02em;text-transform:uppercase;font-family:"Barlow",sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(22,163,74,0.35)}
+  .demo-play-btn:hover{background:#14903f}
+  .demo-play-btn svg{width:16px;height:16px;flex:0 0 auto}
+  .demo-play-sub{font-size:0.76rem;color:var(--fg-muted);margin-top:10px}
   .demo-turns{font-size:0.7rem;color:var(--fg-muted);text-align:center;margin-top:10px}
   .demo-wrap{text-align:center;padding-top:6px}
   .demo-wrap p{font-size:0.88rem;color:var(--fg);margin:0 0 12px;font-weight:600}
@@ -156,16 +172,23 @@
       <h2>Try it right now &mdash; no account needed</h2>
       <p>You just knocked. They say they can't afford it right now. Turn it into a booked free estimate.</p>
     </div>
-    <div class="demo-log" id="demoLog">
+    <div class="demo-avatar-big" id="demoAvatarBig">
+      <img src="/avatars/linda-closed-sm.webp" alt="" width="132" height="132" decoding="async" class="mouth-closed">
+      <img src="/avatars/linda-open-sm.webp" alt="" width="132" height="132" decoding="async" class="mouth-open">
+    </div>
+    <div class="demo-play-gate" id="demoPlayGate">
+      <button type="button" class="demo-play-btn" id="demoPlayBtn">
+        <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20"/></svg>
+        Push to Play
+      </button>
+      <div class="demo-play-sub">She'll say her line out loud -- press the mic and talk back, just like the real app.</div>
+    </div>
+    <div class="demo-log" id="demoLog" hidden>
       <div class="msg-row homeowner">
-        <div class="avatar-mini" id="demoAvatar0">
-          <img src="/avatars/linda-closed-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-closed">
-          <img src="/avatars/linda-open-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-open">
-        </div>
-        <div class="bubble homeowner">Honestly, I know I need it, but I can't afford it right now.</div>
+        <div class="bubble homeowner" id="demoBubble0">Honestly, I know I need it, but I can't afford it right now.</div>
       </div>
     </div>
-    <div id="demoComposerWrap">
+    <div id="demoComposerWrap" hidden>
       <div class="demo-mic-callout" id="demoMicCallout" hidden>Press the mic to talk &mdash; for a realistic door-knock experience</div>
       <div class="demo-composer">
         <button type="button" id="demoMicBtn" class="demo-mic-btn" hidden aria-label="Press to talk" title="Press to talk">
@@ -190,6 +213,80 @@
 
 <script>
 (function(){
+  // --- Voice output: browser-native speech synthesis, no API key or cost ---
+  // Ported verbatim from public/index.html's createWebTTS() (2026-12-17, per Martin) -- same
+  // voice-picking logic the logged-in app uses, including the gender-hint word-boundary matching and
+  // cross-persona voice-collision fix described in the comments below (both found live, on real
+  // phones, by Martin). This demo only ever needs the "rounded" key (Linda), but the function is left
+  // intact rather than trimmed down, so it can't silently reintroduce either already-fixed bug.
+  function createWebTTS(){
+    const VOICE_PARAMS = {
+      buttery: { pitch: 0.85, rate: 0.95, genderHint: 'male' },
+      airy:    { pitch: 1.25, rate: 1.05, genderHint: 'female' },
+      glassy:  { pitch: 1.1,  rate: 1.0,  genderHint: 'female' },
+      rounded: { pitch: 1.0,  rate: 0.98, genderHint: 'female' }
+    };
+    const FEMALE_HINTS = ['female','woman','zira','samantha','susan','victoria','karen','moira','tessa','fiona','google us english'];
+    const MALE_HINTS = ['male','man','david','alex','daniel','fred','tom','google uk english male'];
+    function hasHint(name, hint){
+      return new RegExp('\\b' + hint.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(name);
+    }
+    let voiceAssignmentCache = {};
+    let voiceAssignmentSignature = null;
+    let claimedByGender = { male: {}, female: {} };
+    function pickVoiceFor(key){
+      const voices = window.speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang));
+      if(!voices.length) return { voice: null, hintMatched: false };
+      const signature = voices.map(function(v){ return v.name; }).join('|');
+      if(signature !== voiceAssignmentSignature){
+        voiceAssignmentSignature = signature;
+        voiceAssignmentCache = {};
+        claimedByGender = { male: {}, female: {} };
+      }
+      if(voiceAssignmentCache[key]) return voiceAssignmentCache[key];
+
+      const wantFemale = (VOICE_PARAMS[key] || {}).genderHint !== 'male';
+      const myGender = wantFemale ? 'female' : 'male';
+      const oppositeGender = wantFemale ? 'male' : 'female';
+      const hints = wantFemale ? FEMALE_HINTS : MALE_HINTS;
+      const oppositeHints = wantFemale ? MALE_HINTS : FEMALE_HINTS;
+      const notClaimedByOpposite = function(v){ return !claimedByGender[oppositeGender][v.name]; };
+
+      let chosen = null, hintMatched = false;
+      const byHint = voices.find(function(v){ return notClaimedByOpposite(v) && hints.some(function(h){ return hasHint(v.name, h); }); });
+      if(byHint){
+        chosen = byHint; hintMatched = true;
+      } else {
+        const notOpposite = voices.filter(function(v){ return notClaimedByOpposite(v) && !oppositeHints.some(function(h){ return hasHint(v.name, h); }); });
+        const unclaimed = notOpposite.length ? notOpposite : voices.filter(notClaimedByOpposite);
+        const pool = unclaimed.length ? unclaimed : voices; // only a true single-voice device still shares
+        const idx = wantFemale ? 0 : (pool.length - 1);
+        chosen = pool[idx];
+      }
+      claimedByGender[myGender][chosen.name] = true;
+      const result = { voice: chosen, hintMatched: hintMatched };
+      voiceAssignmentCache[key] = result;
+      return result;
+    }
+    return {
+      speak(text, opts){
+        return new Promise((resolve)=>{
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(text);
+          const params = VOICE_PARAMS[(opts && opts.voice)] || {};
+          if(params.pitch) u.pitch = params.pitch;
+          if(params.rate) u.rate = params.rate;
+          const picked = pickVoiceFor(opts && opts.voice);
+          if(picked.voice) u.voice = picked.voice;
+          u.onend = ()=> resolve();
+          u.onerror = ()=> resolve(); // never hang the demo on a TTS failure
+          window.speechSynthesis.speak(u);
+        });
+      },
+      stop(){ window.speechSynthesis.cancel(); }
+    };
+  }
+
   var MAX_TURNS = 3;
   var transcript = [{ who: 'homeowner', text: "Honestly, I know I need it, but I can't afford it right now." }];
   var turnCount = 0;
@@ -206,32 +303,41 @@
   var demoWrapText = document.getElementById('demoWrapText');
   var demoMicBtn = document.getElementById('demoMicBtn');
   var demoMicCallout = document.getElementById('demoMicCallout');
+  var demoAvatarBig = document.getElementById('demoAvatarBig');
+  var demoPlayGate = document.getElementById('demoPlayGate');
+  var demoPlayBtn = document.getElementById('demoPlayBtn');
 
-  var avatarSeq = 0;
+  // Real text-to-speech, same engine/voice-picking as the logged-in app (ported verbatim from
+  // public/index.html's createWebTTS() -- see that file for the voice-selection bug history this
+  // already fixed). Only instantiated where the browser actually supports it.
+  var tts = ('speechSynthesis' in window) ? createWebTTS() : null;
+  var played = false;
 
-  function talkAvatar(el, text){
-    if (!el) return;
-    el.classList.add('talking');
-    // Rough reading-pace heuristic standing in for real TTS duration -- long enough to read as
-    // "she's talking" for a line of this length, capped so it never overstays the actual reply.
-    var duration = Math.min(2600, Math.max(900, (text || '').length * 35));
-    setTimeout(function(){ el.classList.remove('talking'); }, duration);
+  // Speaks a line through the one big sticky-style avatar -- real audio when available, with the
+  // same length-based mouth-flap timing as a silent fallback on browsers without SpeechSynthesis
+  // (Linda still "talks" there, just without sound, same as before this change).
+  function speakLine(text){
+    if (!demoAvatarBig) return Promise.resolve();
+    demoAvatarBig.classList.add('talking');
+    var done;
+    if (tts) {
+      done = tts.speak(text, { voice: 'rounded' });
+    } else {
+      var duration = Math.min(2600, Math.max(900, (text || '').length * 35));
+      done = new Promise(function(resolve){ setTimeout(resolve, duration); });
+    }
+    return done.then(function(){ demoAvatarBig.classList.remove('talking'); });
   }
 
   function addBubble(who, text){
     if (who !== 'rep') {
-      avatarSeq++;
-      var avatarId = 'demoAvatar' + avatarSeq;
       var row = document.createElement('div');
       row.className = 'msg-row homeowner';
-      row.innerHTML = '<div class="avatar-mini" id="' + avatarId + '">' +
-        '<img src="/avatars/linda-closed-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-closed">' +
-        '<img src="/avatars/linda-open-sm.webp" alt="" width="40" height="40" decoding="async" class="mouth-open">' +
-        '</div><div class="bubble homeowner"></div>';
+      row.innerHTML = '<div class="bubble homeowner"></div>';
       row.querySelector('.bubble.homeowner').textContent = text;
       demoLog.appendChild(row);
       demoLog.scrollTop = demoLog.scrollHeight;
-      talkAvatar(document.getElementById(avatarId), text);
+      speakLine(text);
       return;
     }
     var div = document.createElement('div');
@@ -349,6 +455,8 @@
   // automatically once the browser reports a final transcript -- closer to the real "say it, see
   // what happens" pressure of a door-knock than typing. Falls back to invisible (button stays
   // hidden) on any browser without SpeechRecognition; text input is untouched either way.
+  // Moved into its own function, called once from the play button below (2026-12-17) -- no point
+  // arming the mic callout timer while the whole composer is still hidden behind the play gate.
   var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   var recognition = null, listening = false, micOptedIn = false;
   var MIC_CALLOUT_SEEN_KEY = 'rrLandingMicCalloutSeen';
@@ -369,7 +477,8 @@
     demoMicBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
-  if (SR) {
+  function setupVoiceInput(){
+    if (!SR) return;
     recognition = new SR();
     recognition.continuous = false;
     recognition.interimResults = true;
@@ -407,9 +516,18 @@
     }
   }
 
-  // The opening homeowner line is already in the HTML (not created via addBubble), so give it the
-  // same talking moment on load -- she's "saying" that line as the page arrives.
-  talkAvatar(document.getElementById('demoAvatar0'), transcript[0].text);
+  // "Push to Play" -- per Martin, 2026-12-17: gate the demo behind one deliberate tap instead of
+  // dropping the visitor into a mid-conversation state. This same tap is the user gesture that makes
+  // the real-voice opening line below a legitimate (non-autoplay) speak() call in every browser.
+  demoPlayBtn.addEventListener('click', function(){
+    if (played) return;
+    played = true;
+    demoPlayGate.hidden = true;
+    demoLog.hidden = false;
+    demoComposerWrap.hidden = false;
+    setupVoiceInput();
+    speakLine(transcript[0].text);
+  });
 })();
 </script>
 </body>
