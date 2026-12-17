@@ -481,23 +481,21 @@ async function handleReply(req, res) {
     return sendJson(res, 500, { error: 'Server is missing ANTHROPIC_API_KEY -- set it in your environment and restart the server' });
   }
 
-  // Added 2026-12-17 (Martin, quality-check follow-up): an admin-only way to try a different model
-  // and/or extended thinking on a single reply call without redeploying -- used to A/B whether
-  // enabling thinking (or a stronger model) actually fixes the hard-rule-compliance misses found in
-  // that quality check, before committing to either one as a real, permanent change. Silently ignored
-  // for any non-admin session, so this can never be used by a normal user to run up API spend on a
-  // model they weren't supposed to have access to.
+  // Added 2026-12-17 (Martin, quality-check follow-up): a way to try a different model and/or
+  // extended thinking on a single reply call without redeploying -- used to A/B whether enabling
+  // thinking (or a stronger model) actually fixes the hard-rule-compliance misses found in that
+  // quality check, before committing to either one as a real, permanent change. Gated on the same
+  // long-random ADMIN_TOKEN header as /api/log-query (not a logged-in admin session/account, so this
+  // never requires granting any account extra privileges) -- a request without that header gets the
+  // normal, cheap, no-thinking Haiku behavior with these fields silently ignored.
   let modelOverride, thinkingBudgetOverride;
-  if (pool) {
-    const sessUser = await getSessionUser(req);
-    if (sessUser && sessUser.isAdmin) {
-      if (typeof parsed.testModel === 'string' && parsed.testModel.trim()) {
-        modelOverride = parsed.testModel.trim();
-      }
-      if (parsed.testThinkingBudget !== undefined) {
-        const budget = Number(parsed.testThinkingBudget);
-        if (Number.isFinite(budget) && budget >= 1024) thinkingBudgetOverride = Math.round(budget);
-      }
+  if (isAuthorizedAdmin(req)) {
+    if (typeof parsed.testModel === 'string' && parsed.testModel.trim()) {
+      modelOverride = parsed.testModel.trim();
+    }
+    if (parsed.testThinkingBudget !== undefined) {
+      const budget = Number(parsed.testThinkingBudget);
+      if (Number.isFinite(budget) && budget >= 1024) thinkingBudgetOverride = Math.round(budget);
     }
   }
 
