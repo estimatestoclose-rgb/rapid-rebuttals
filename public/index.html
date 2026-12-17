@@ -4197,9 +4197,19 @@
         if(!hedgeDowngradedThisTurn && !graceGranted[key] && parsed.line){
           try{
             const priorHomeownerLines = transcripts[key].filter(function(m){ return m.speaker === 'homeowner'; }).slice(0, -1).map(function(m){ return m.text; });
+            // Prompt wording tuned 2026-12-17 against a real transcript (the one that found this bug):
+            // the first version of this check missed the actual case it exists for -- it called the
+            // homeowner's "I'd want to hear what Mary and Bob paid" ALREADYRAISED just because the
+            // neighbors had already been mentioned earlier (by the rep, introducing himself), even
+            // though the specific condition -- wanting cost proof before agreeing -- was brand new.
+            // The explicit worked example below (entity already mentioned != concern already stated)
+            // fixed that, verified 5/5 directly against /api/reply with the real prior transcript.
             const newConcernPrompt = 'A homeowner in a door-to-door sales roleplay has said the following over the course of this conversation, in order:\n'
               + (priorHomeownerLines.length ? priorHomeownerLines.map(function(t,i){ return (i+1)+'. '+t; }).join('\n') : '(this is her first reply this round)')
-              + '\n\nShe just said this as her latest reply: "' + parsed.line + '"\n\nThis is the last turn the rep will get to respond before the round ends. Does her latest reply raise a genuinely NEW, concrete concern or condition -- something specific she had not already clearly stated anywhere earlier in the conversation above -- or is it just a restatement, rephrasing, or continuation of something she had already made clear earlier? Answer with exactly one word: NEWCONCERN or ALREADYRAISED.';
+              + '\n\nShe just said this as her latest reply: "' + parsed.line + '"'
+              + '\n\nThis is the last turn the rep will get to respond before the round ends.\n\n'
+              + 'A NEW concern is a specific worry, condition, or requirement she is attaching to saying yes -- something she had never stated before. Simply mentioning a name, place, or detail that already came up earlier (even one the REP brought up, not her) does NOT by itself make her latest line "already raised" -- what matters is whether she is now attaching a genuinely new condition or worry to it. For example: if a neighbor doing similar work was already mentioned earlier in the conversation, but her latest line is the first time she says she wants proof of what that job actually cost before she agrees to anything, that IS a new concern -- "wanting cost proof before agreeing" was never stated before, even though the neighbor was not a new topic.\n\n'
+              + 'Does her latest reply raise a genuinely new concern or condition like that -- something concrete she had not already clearly stated anywhere earlier -- or is it only a restatement, rephrasing, or continuation of something she had already made clear? Answer with exactly one word: NEWCONCERN or ALREADYRAISED.';
             const newConcernResult = await sample(newConcernPrompt, {modelTier:'default', cache:false, wantsThinking:false});
             const newConcernText = ((newConcernResult && newConcernResult.text) || '').trim().toUpperCase();
             grantNewConcernGrace = newConcernText.indexOf('NEWCONCERN') !== -1;
