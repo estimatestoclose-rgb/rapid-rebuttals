@@ -4183,9 +4183,34 @@
         // otherwise-locked day/time, and this is exactly the turn the cap would end it, give the rep
         // one real shot to tie it down instead of an instant, unwinnable loss. Only once per round
         // (graceGranted) so a homeowner who hedges repeatedly can't stretch the round forever.
+        //
+        // Added 2026-12-17 per Martin, a real transcript (no_time): the homeowner's final reply --
+        // the exact one that triggered this turn cap -- was the FIRST time all round she clearly
+        // stated her actual blocking concern ("I'd want to hear what they paid before I say yes to
+        // anything"). No rep skill can address an objection he's never been shown before the clock
+        // runs out, so ending the round right there isn't a fair test, even though the grading
+        // writeup already knows not to blame him for it (see buildGradePrompt's unansweredNote). This
+        // generalizes the same one-time grace mechanic above to that case: only worth the extra
+        // sample() call here since it fires at most once per round, right as the round would
+        // otherwise end anyway.
+        let grantNewConcernGrace = false;
+        if(!hedgeDowngradedThisTurn && !graceGranted[key] && parsed.line){
+          try{
+            const priorHomeownerLines = transcripts[key].filter(function(m){ return m.speaker === 'homeowner'; }).slice(0, -1).map(function(m){ return m.text; });
+            const newConcernPrompt = 'A homeowner in a door-to-door sales roleplay has said the following over the course of this conversation, in order:\n'
+              + (priorHomeownerLines.length ? priorHomeownerLines.map(function(t,i){ return (i+1)+'. '+t; }).join('\n') : '(this is her first reply this round)')
+              + '\n\nShe just said this as her latest reply: "' + parsed.line + '"\n\nThis is the last turn the rep will get to respond before the round ends. Does her latest reply raise a genuinely NEW, concrete concern or condition -- something specific she had not already clearly stated anywhere earlier in the conversation above -- or is it just a restatement, rephrasing, or continuation of something she had already made clear earlier? Answer with exactly one word: NEWCONCERN or ALREADYRAISED.';
+            const newConcernResult = await sample(newConcernPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+            const newConcernText = ((newConcernResult && newConcernResult.text) || '').trim().toUpperCase();
+            grantNewConcernGrace = newConcernText.indexOf('NEWCONCERN') !== -1;
+          } catch(newConcernErr){ /* if the check fails, fall through to the normal loss below */ }
+        }
         if(hedgeDowngradedThisTurn && !graceGranted[key]){
           graceGranted[key] = true;
           transcripts[key].push({speaker:'system', text:"She's wavering, not committed -- one more confident line to lock in that exact day/time before this round ends."});
+        } else if(grantNewConcernGrace){
+          graceGranted[key] = true;
+          transcripts[key].push({speaker:'system', text:"She just raised something new -- one more turn to actually respond to it before this round ends."});
         } else {
           ended[key] = true;
           transcripts[key].push({speaker:'system', text:'You ran out of turns without a clear answer. Get your grade below to see what to change, or reset to try again.', loss:true});
