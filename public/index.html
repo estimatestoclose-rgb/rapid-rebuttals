@@ -142,7 +142,14 @@
   @media (max-width:640px){
     .log{flex-direction:column;align-items:center;gap:8px}
     .log-messages{width:100%}
-    .sticky-avatar{position:sticky;top:0;background:var(--bg);padding:8px 0;align-self:center}
+    /* Found live 2026-12-17 (Martin, screenshot): align-self:center here was sizing the sticky
+       avatar box to just its own content width instead of the full row -- so its opaque background
+       only covered that narrow centered strip. position:sticky pins it in place while the message
+       bubbles scroll past underneath, and since the bubbles are wider than the box, their text
+       peeked out on the left and right of it instead of being fully covered. Stretch the box to the
+       full row width (same as .log-messages below) so the background actually covers edge to edge,
+       and center the avatar/score inside it instead of centering the box itself. */
+    .sticky-avatar{position:sticky;top:0;background:var(--bg);padding:8px 0;align-self:stretch;display:flex;flex-direction:column;align-items:center}
     .sticky-avatar .avatar.photo{width:150px;height:150px}
     .sticky-score{font-size:1.1rem;margin-bottom:6px}
   }
