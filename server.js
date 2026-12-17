@@ -937,8 +937,14 @@ async function handleReply(req, res) {
     const repLines = parsed.state.transcript.filter(m => m && m.speaker === 'rep' && typeof m.text === 'string');
     const lastRepLine = repLines.length ? repLines[repLines.length - 1].text : '';
     if (CLAIM_PITCH_KEYWORDS.test(lastRepLine)) {
-      thinkingEffort = 'low';
-      console.log('[reply] claim-pitch keyword match, bumping thinking to "low" for this call only');
+      // 'low' was tried first and measured live: only 2/5 hits on a repeated identical test case
+      // (the "spouse_not_home" + claim/deductible pitch scenario), vs 5/5 for 'medium' in the same
+      // A/B. 'low' simply isn't reliable enough for a rule this is meant to be dependable, so this
+      // uses 'medium' even though it's slower (~4-6s here vs ~1-3s for 'low') -- that cost only hits
+      // the rare turn where the rep actually brings up insurance/deductible/claim language, not every
+      // round, so it doesn't reopen the blanket speed tradeoff Martin made for the default path above.
+      thinkingEffort = 'medium';
+      console.log('[reply] claim-pitch keyword match, bumping thinking to "medium" for this call only');
     }
   }
   if (isAuthorizedAdmin(req)) {
