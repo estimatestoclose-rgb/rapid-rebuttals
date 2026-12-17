@@ -2819,6 +2819,104 @@
       let result = await sample(buildReplyPrompt(key), {modelTier:'default', cache:false});
       let parsed = parseReply(result && result.text);
 
+      // Performance fix, 2026-12-17 (Martin: "it's still taking 3 seconds to respond"): measured live,
+      // a single rep turn was chaining 6-8 of the independent checks below, one after another -- each
+      // individually fast (0.5-1.5s, thinking is already disabled everywhere) but their wall-clock time
+      // simply adds up, measured as high as 32s on one real turn. None of these checks need each
+      // other's output in the common case where nothing is actually wrong with the first-attempt reply
+      // -- they're all just independently asking "does this candidate line have problem X," so they can
+      // all be fired at once instead of waited on one at a time. The complication: several of these
+      // checks, when one DOES trigger, replace parsed.line with a freshly-generated corrected line (see
+      // the FINAL SAFETY NET comment further down -- this is a real, previously-confirmed-live failure
+      // mode: a later check's correction can reintroduce a problem an earlier check already cleared), so
+      // a later check in the chain must judge the CURRENT line, not a stale snapshot. The fix: snapshot
+      // the line as it stands right here, fire every independent check's classifier call against that
+      // snapshot concurrently, and at each check's own site below, use the prefetched answer only if
+      // parsed.line is still EXACTLY this same snapshot when execution actually reaches it -- if any
+      // earlier check already changed the line, the prefetch is discarded and that one check transparently
+      // falls back to firing its own fresh call, identical to the pre-parallelized behavior. This changes
+      // nothing about which checks fire or what they decide, only how early their network calls start.
+      const initialReplyLine = parsed.line;
+      function prefetch(fn){
+        try{ return fn().catch(function(){ return null; }); }
+        catch(e){ return Promise.resolve(null); }
+      }
+      async function resolvePrefetched(prefetched, promptFor){
+        if(parsed.line === initialReplyLine && prefetched){
+          const r = await prefetched;
+          if(r) return r;
+        }
+        return sample(promptFor(parsed.line), {modelTier:'default', cache:false, wantsThinking:false});
+      }
+      // All 8 prompt builders and gate checks below must be declared and FIRED here, in one
+      // synchronous pass, with nothing awaited in between -- that's what actually makes them
+      // concurrent. Declaring any one of them further down, interleaved with another check's own
+      // sequential correction logic, would mean that later check's network call doesn't even start
+      // until the earlier one's (rare, but real) correction finishes -- which defeats the entire point.
+      // Each gate here is recomputed from scratch against text/transcripts[key] (both already fully
+      // settled before this turn's own line exists) and initialReplyLine, deliberately duplicating the
+      // small, cheap, side-effect-free condition each check re-derives at its own original site further
+      // down (which still runs the real, authoritative check against the CURRENT parsed.line) -- this
+      // copy only decides whether it's worth starting the network call this early, never whether the
+      // check actually fires.
+      const bouncePromptFor = function(line){
+        return 'A door-to-door sales rep is selling a free home-improvement estimate visit to a homeowner. The rep\'s last line was:\n"' + text + '"\n\nThe homeowner is about to reply with this line:\n"' + line + '"\n\nDoes the homeowner\'s line ask the REP what day, time, or timing works for HIM, is convenient for him, or he has in mind -- i.e. does it hand the scheduling decision back to the rep instead of the homeowner deciding or clearly answering herself? This counts even if "time" or "day" is phrased loosely (e.g. "what did you have in mind for timing"). Answer with exactly one word, nothing else: BOUNCE if it asks the rep to supply or decide a day/time/timing, or NORMAL if it does not.';
+      };
+      const pfSchedulingAlreadyRaised = transcripts[key].some(function(m){
+        if(m.speaker === 'system') return false;
+        if(m.speaker === 'rep'){
+          return repGenuinelyNamedDaytime(m.text) || TWO_TIME_CHOICE_RE.test(m.text) || REP_SCHEDULING_PROMPT_RE.test(m.text);
+        }
+        return mentionsOwnDaytime(m.text);
+      });
+      const volunteerPromptFor = function(line){
+        return 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nNeither the rep nor the homeowner has raised scheduling, a visit, an appointment, or a free estimate anywhere in this conversation yet.\n\nThe homeowner is about to reply: "' + line + '"\n\nDoes this reply, in any way, initiate or move toward getting someone to physically come look at, inspect, or work on something -- proposing a visit, asking what it would take to set one up, offering to exchange contact information for that purpose, asking about anyone\'s availability, or anything similar -- even with no specific day or time named and even if it is phrased as a question? Answer YES only if the homeowner\'s reply is the one introducing this idea. If it only expresses a general need, worry, or curiosity without moving toward actually arranging anything, answer NO. Answer with exactly one word: YES or NO.';
+      };
+      const pfRepGaveConcreteProof = REP_CONCRETE_PROOF_RE.test(text);
+      const pfRepAskedRealQuestion = !pfRepGaveConcreteProof && isRealDirectQuestion(text);
+      const nonAnswerPromptFor = function(line){
+        return pfRepGaveConcreteProof
+          ? ('The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.')
+          : ('The rep (canvasser) just asked: "' + text + '"\n\nThe homeowner is about to reply: "' + line + '"\n\nThe rep\'s line above is a direct, specific, substantive question. Does the homeowner\'s planned reply actually answer that SPECIFIC question -- even briefly, even while still staying skeptical overall -- or does it ignore the question entirely, answer a different question instead, or just restate an earlier point without ever addressing what was actually asked? Answer with exactly one word: ENGAGED or IGNORED.');
+      };
+      const pfIsSingleTimeOffer = DAYTIME_MENTION_RE.test(text) && SINGLE_TIME_OFFER_PHRASE_RE.test(text);
+      const selfSchedulePromptFor = function(line){
+        return 'A door-to-door sales rep offered the homeowner this scheduling option: "' + text + '"\n\nThe homeowner then replied: "' + line + '"\n\nDid the homeowner ACCEPT the day/time the rep just offered (confirming that same option, possibly with an ordinary condition like a family member needing to be home), or did she instead PROPOSE A DIFFERENT, new day/time of her own that the rep never offered? Answer with exactly one word: ACCEPTED or PROPOSED.';
+      };
+      const infoDumpPromptFor = function(line){
+        return 'A door-to-door sales rep said this to a homeowner: "' + text + '"\n\nThe homeowner replied: "' + line + '"\n\nDoes the homeowner\'s reply stack three or more separate, specific unprompted facts or details (exact measurements, ages, a list of multiple distinct issues, and similar) into this one answer -- more than a direct answer plus at most one extra detail -- the way a property listing or inspection report would, rather than how a real person casually talks at their own front door? Answer with exactly one word: NORMAL or OVERLOADED.';
+      };
+      const reraisePromptFor = function(line){
+        return 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + line + '"\n\nDoes the homeowner\'s reply ask about something -- who is coming, when, what it costs, what\'s involved, or anything else -- that the rep\'s own line just directly stated or answered a moment ago? Only answer ANSWERED if the rep\'s line genuinely already said it plainly; if the rep\'s line did not actually cover it, answer NEW. Answer with exactly one word: NEW or ANSWERED.';
+      };
+      const fabricationPromptFor = function(line){
+        return 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + line + '"\n\nDoes the homeowner\'s reply refer to a specific detail -- a job, address, street, neighbor, name, or number -- as something the rep just said, mentioned, or is talking about, when the rep\'s actual line above never stated that specific detail at all? Only answer FABRICATED if the homeowner\'s reply attributes a specific detail to the rep that the rep\'s line did not actually say. If the rep\'s line did state it, or the homeowner isn\'t attributing anything specific to the rep, answer GROUNDED. Answer with exactly one word: GROUNDED or FABRICATED.';
+      };
+      const pfPriorHomeownerMsgs = transcripts[key].filter(function(m){ return m.speaker === 'homeowner'; });
+      const pfLastHomeownerLine = pfPriorHomeownerMsgs.length ? pfPriorHomeownerMsgs[pfPriorHomeownerMsgs.length - 1].text : null;
+      const pfRecentHomeownerLines = pfPriorHomeownerMsgs.slice(-5).map(function(m){ return m.text; });
+      const semRepeatPromptFor = function(line){
+        return 'A homeowner in a door-to-door sales roleplay just said this on her PREVIOUS turn: "' + pfLastHomeownerLine + '"\n\nShe is about to say this on her NEXT turn: "' + line + '"\n\nIgnoring exact wording, is the next line making substantively the SAME point or demand as the previous line -- no real new information, no actual movement toward a decision, just the same stance restated -- or does it genuinely move the conversation forward (a real new concern, a clearer commitment, an actual answer to something new)? Answer with exactly one word: SAME or ADVANCING.';
+      };
+      const initialRepeatedPriorLine = initialReplyLine ? pfRecentHomeownerLines.find(function(prior){ return isNearRepeat(initialReplyLine, prior); }) : null;
+
+      const bouncePrefetch = (!HOMEOWNER_SCHEDULE_BOUNCE_RE.test(initialReplyLine || '') && initialReplyLine && /\?/.test(initialReplyLine))
+        ? prefetch(function(){ return sample(bouncePromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const volunteerPrefetch = (!pfSchedulingAlreadyRaised && initialReplyLine && !(initialReplyLine && (mentionsOwnDaytime(initialReplyLine) || REP_SCHEDULING_PROMPT_RE.test(initialReplyLine) || TWO_TIME_CHOICE_RE.test(initialReplyLine))))
+        ? prefetch(function(){ return sample(volunteerPromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const nonAnswerPrefetch = ((pfRepGaveConcreteProof || pfRepAskedRealQuestion) && initialReplyLine)
+        ? prefetch(function(){ return sample(nonAnswerPromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const selfSchedulePrefetch = (!scheduleYesRoll[key] && (TWO_TIME_CHOICE_RE.test(text) || pfIsSingleTimeOffer) && initialReplyLine && declarativeDaytime(initialReplyLine))
+        ? prefetch(function(){ return sample(selfSchedulePromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const infoDumpPrefetch = (initialReplyLine && initialReplyLine.length > 150)
+        ? prefetch(function(){ return sample(infoDumpPromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const reraisePrefetch = (initialReplyLine && /\?/.test(initialReplyLine))
+        ? prefetch(function(){ return sample(reraisePromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const fabricationPrefetch = initialReplyLine
+        ? prefetch(function(){ return sample(fabricationPromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+      const semRepeatPrefetch = (pfLastHomeownerLine && initialReplyLine && !initialRepeatedPriorLine)
+        ? prefetch(function(){ return sample(semRepeatPromptFor(initialReplyLine), {modelTier:'default', cache:false, wantsThinking:false}); }) : null;
+
       // Code-level guard added 2026-12-17: two separate prompt-only attempts to stop never_heard_of_you
       // from closing the door on the rep's very first reply -- a persona-prose reinforcement, then a
       // worked few-shot example placed right next to the output-format instruction -- both measurably
@@ -2881,8 +2979,7 @@
       let bounceTriggered = HOMEOWNER_SCHEDULE_BOUNCE_RE.test(parsed.line || '');
       if(!bounceTriggered && parsed.line && /\?/.test(parsed.line)){
         try{
-          const bounceSemanticPrompt = 'A door-to-door sales rep is selling a free home-improvement estimate visit to a homeowner. The rep\'s last line was:\n"' + text + '"\n\nThe homeowner is about to reply with this line:\n"' + parsed.line + '"\n\nDoes the homeowner\'s line ask the REP what day, time, or timing works for HIM, is convenient for him, or he has in mind -- i.e. does it hand the scheduling decision back to the rep instead of the homeowner deciding or clearly answering herself? This counts even if "time" or "day" is phrased loosely (e.g. "what did you have in mind for timing"). Answer with exactly one word, nothing else: BOUNCE if it asks the rep to supply or decide a day/time/timing, or NORMAL if it does not.';
-          const bounceSemanticResult = await sample(bounceSemanticPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const bounceSemanticResult = await resolvePrefetched(bouncePrefetch, bouncePromptFor);
           const bounceSemanticText = ((bounceSemanticResult && bounceSemanticResult.text) || '').trim().toUpperCase();
           if(bounceSemanticText.indexOf('BOUNCE') !== -1){ bounceTriggered = true; }
         } catch(bounceSemanticErr){ /* if the classifier call fails, fall back to the regex-only result rather than blocking the turn */ }
@@ -3038,8 +3135,7 @@
       let volunteeredScheduling = !!parsed.line && introducesSchedulingConcept(parsed.line);
       if(!schedulingAlreadyRaised && parsed.line && !volunteeredScheduling){
         try{
-          const semVolunteerCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nNeither the rep nor the homeowner has raised scheduling, a visit, an appointment, or a free estimate anywhere in this conversation yet.\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes this reply, in any way, initiate or move toward getting someone to physically come look at, inspect, or work on something -- proposing a visit, asking what it would take to set one up, offering to exchange contact information for that purpose, asking about anyone\'s availability, or anything similar -- even with no specific day or time named and even if it is phrased as a question? Answer YES only if the homeowner\'s reply is the one introducing this idea. If it only expresses a general need, worry, or curiosity without moving toward actually arranging anything, answer NO. Answer with exactly one word: YES or NO.';
-          const semVolunteerCheckResult = await sample(semVolunteerCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const semVolunteerCheckResult = await resolvePrefetched(volunteerPrefetch, volunteerPromptFor);
           const semVolunteerCheckText = ((semVolunteerCheckResult && semVolunteerCheckResult.text) || '').trim().toUpperCase();
           if(semVolunteerCheckText.indexOf('YES') !== -1){ volunteeredScheduling = true; }
         } catch(semVolunteerCheckErr){ /* if the check call fails, just keep the original reply */ }
@@ -3124,12 +3220,10 @@
       // own dedicated check elsewhere), and the same semantic check below covers both triggers.
       const repGaveConcreteProof = REP_CONCRETE_PROOF_RE.test(text);
       const repAskedRealQuestion = !repGaveConcreteProof && isRealDirectQuestion(text);
+
       if((repGaveConcreteProof || repAskedRealQuestion) && parsed.line){
         try{
-          const nonAnswerCheckPrompt = repGaveConcreteProof
-            ? ('The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.')
-            : ('The rep (canvasser) just asked: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above is a direct, specific, substantive question. Does the homeowner\'s planned reply actually answer that SPECIFIC question -- even briefly, even while still staying skeptical overall -- or does it ignore the question entirely, answer a different question instead, or just restate an earlier point without ever addressing what was actually asked? Answer with exactly one word: ENGAGED or IGNORED.');
-          const checkResult = await sample(nonAnswerCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const checkResult = await resolvePrefetched(nonAnswerPrefetch, nonAnswerPromptFor);
           const checkText = ((checkResult && checkResult.text) || '').trim().toUpperCase();
           if(checkText.indexOf('IGNORED') !== -1){
             const nonAnswerCorrectivePrompt = buildReplyPrompt(key) + (repGaveConcreteProof
@@ -3393,8 +3487,7 @@
       // this needs a semantic check, same pattern as the LOCKED/STALL backstop elsewhere.
       if(!scheduleYesRoll[key] && (TWO_TIME_CHOICE_RE.test(text) || isSingleTimeOffer) && parsed.line && declarativeDaytime(parsed.line)){
         try{
-          const selfScheduleCheckPrompt = 'A door-to-door sales rep offered the homeowner this scheduling option: "' + text + '"\n\nThe homeowner then replied: "' + parsed.line + '"\n\nDid the homeowner ACCEPT the day/time the rep just offered (confirming that same option, possibly with an ordinary condition like a family member needing to be home), or did she instead PROPOSE A DIFFERENT, new day/time of her own that the rep never offered? Answer with exactly one word: ACCEPTED or PROPOSED.';
-          const selfScheduleCheckResult = await sample(selfScheduleCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const selfScheduleCheckResult = await resolvePrefetched(selfSchedulePrefetch, selfSchedulePromptFor);
           const selfScheduleCheckText = ((selfScheduleCheckResult && selfScheduleCheckResult.text) || '').trim().toUpperCase();
           if(selfScheduleCheckText.indexOf('PROPOSED') !== -1){
             const selfScheduleCorrectivePrompt = buildReplyPrompt(key)
@@ -3438,8 +3531,7 @@
       // extra sample() call only runs on the longer replies actually worth checking, not every turn.
       if(parsed.line && parsed.line.length > 150){
         try{
-          const infoDumpCheckPrompt = 'A door-to-door sales rep said this to a homeowner: "' + text + '"\n\nThe homeowner replied: "' + parsed.line + '"\n\nDoes the homeowner\'s reply stack three or more separate, specific unprompted facts or details (exact measurements, ages, a list of multiple distinct issues, and similar) into this one answer -- more than a direct answer plus at most one extra detail -- the way a property listing or inspection report would, rather than how a real person casually talks at their own front door? Answer with exactly one word: NORMAL or OVERLOADED.';
-          const infoDumpCheckResult = await sample(infoDumpCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const infoDumpCheckResult = await resolvePrefetched(infoDumpPrefetch, infoDumpPromptFor);
           const infoDumpCheckText = ((infoDumpCheckResult && infoDumpCheckResult.text) || '').trim().toUpperCase();
           if(infoDumpCheckText.indexOf('OVERLOADED') !== -1){
             const infoDumpCorrectivePrompt = buildReplyPrompt(key)
@@ -3462,8 +3554,7 @@
       // something.
       if(parsed.line && /\?/.test(parsed.line)){
         try{
-          const reraiseCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes the homeowner\'s reply ask about something -- who is coming, when, what it costs, what\'s involved, or anything else -- that the rep\'s own line just directly stated or answered a moment ago? Only answer ANSWERED if the rep\'s line genuinely already said it plainly; if the rep\'s line did not actually cover it, answer NEW. Answer with exactly one word: NEW or ANSWERED.';
-          const reraiseCheckResult = await sample(reraiseCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const reraiseCheckResult = await resolvePrefetched(reraisePrefetch, reraisePromptFor);
           const reraiseCheckText = ((reraiseCheckResult && reraiseCheckResult.text) || '').trim().toUpperCase();
           if(reraiseCheckText.indexOf('ANSWERED') !== -1){
             const reraiseCorrectivePrompt = buildReplyPrompt(key)
@@ -3485,8 +3576,7 @@
       // show up in a declarative line, e.g. "that job on Elm you mentioned").
       if(parsed.line){
         try{
-          const fabricationCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes the homeowner\'s reply refer to a specific detail -- a job, address, street, neighbor, name, or number -- as something the rep just said, mentioned, or is talking about, when the rep\'s actual line above never stated that specific detail at all? Only answer FABRICATED if the homeowner\'s reply attributes a specific detail to the rep that the rep\'s line did not actually say. If the rep\'s line did state it, or the homeowner isn\'t attributing anything specific to the rep, answer GROUNDED. Answer with exactly one word: GROUNDED or FABRICATED.';
-          const fabricationCheckResult = await sample(fabricationCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const fabricationCheckResult = await resolvePrefetched(fabricationPrefetch, fabricationPromptFor);
           const fabricationCheckText = ((fabricationCheckResult && fabricationCheckResult.text) || '').trim().toUpperCase();
           if(fabricationCheckText.indexOf('FABRICATED') !== -1){
             const fabricationCorrectivePrompt = buildReplyPrompt(key)
@@ -3539,8 +3629,7 @@
       // exact wording instead of chasing one more phrasing.
       if(lastHomeownerLine && parsed.line && !repeatedPriorLine){
         try{
-          const semRepeatCheckPrompt = 'A homeowner in a door-to-door sales roleplay just said this on her PREVIOUS turn: "' + lastHomeownerLine + '"\n\nShe is about to say this on her NEXT turn: "' + parsed.line + '"\n\nIgnoring exact wording, is the next line making substantively the SAME point or demand as the previous line -- no real new information, no actual movement toward a decision, just the same stance restated -- or does it genuinely move the conversation forward (a real new concern, a clearer commitment, an actual answer to something new)? Answer with exactly one word: SAME or ADVANCING.';
-          const semRepeatCheckResult = await sample(semRepeatCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
+          const semRepeatCheckResult = await resolvePrefetched(semRepeatPrefetch, semRepeatPromptFor);
           const semRepeatCheckText = ((semRepeatCheckResult && semRepeatCheckResult.text) || '').trim().toUpperCase();
           if(semRepeatCheckText.indexOf('SAME') !== -1){
             const semRepeatCorrectivePrompt = buildReplyPrompt(key)
