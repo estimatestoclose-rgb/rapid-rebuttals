@@ -499,14 +499,26 @@ async function handleReply(req, res) {
   // different model, or 'disabled' to go back to the old behavior for comparison.
   // Dropped from 'medium' to 'low' on 2026-12-17 (Martin, same day, after trying the live site and
   // finding replies noticeably slower): measured live, 'medium' averaged ~5.7s/call vs ~1.2s with
-  // thinking disabled -- a real ~4-5x hit, not a hiccup. Checked whether 'low' gives up anything for
-  // that speed: ran two subtle-rudeness lines (condescension with no slur or trigger word -- the one
-  // case that still depends on the model's own judgment, since price-naming/capitulation/overt
-  // insults are guaranteed by the code-level regex checks above regardless of effort level) through
-  // both 'low' and 'medium' -- both closed the round correctly, 'low' meaningfully faster (~4.4s vs
-  // ~5.7s avg). Small sample, so keep an eye on it, but no evidence yet 'medium' buys anything 'low'
-  // doesn't for the one thing this setting actually controls.
-  const DEFAULT_THINKING_EFFORT = 'low';
+  // thinking disabled -- a real ~4-5x hit, not a hiccup. 'low' still averaged ~4.4s -- most of the
+  // latency comes from turning thinking on AT ALL, not from the specific effort level above that.
+  // Also found and fixed a separate, bigger contributor the same day: a single rep turn can chain
+  // several AI calls (garbled-speech check, scheduling-bounce check, fabrication check, etc. -- see
+  // public/index.html), and every one of them was paying the same thinking tax even though most are
+  // one-word classifiers with no hard-rule content to reason about. Those 11 call sites now send
+  // {wantsThinking:false} and are honored below, independent of this default.
+  //
+  // Turned off entirely on 2026-12-17 (Martin, after 'low' still felt too slow): there is no effort
+  // level that's both fast and doing real reasoning -- every level above 'disabled' pays a genuine
+  // latency cost because the model is actually thinking before it answers, and Martin weighed that
+  // against the protection and chose speed. Back to '2026-12-17 evening' numbers going forward is on
+  // purpose. What this does NOT undo: price-naming, capitulation, and overt rudeness/profanity are
+  // still guaranteed by the code-level regex checks in public/index.html (CAPITULATION_RE,
+  // PRICE_QUOTE_RE, RUDENESS_RE) regardless of this setting -- those were never model-dependent to
+  // begin with. What this DOES give up: the model catching SUBTLE rudeness (condescension, sarcasm,
+  // talking down to her with no slur or trigger word) -- that was the one thing thinking was actually
+  // buying on top of the code-level guards, and it goes back to sometimes slipping through. The
+  // admin-only override (ADMIN_TOKEN header) still exists to re-enable thinking for testing.
+  const DEFAULT_THINKING_EFFORT = 'disabled';
   const VALID_EFFORT_LEVELS = ['disabled', 'low', 'medium', 'high', 'xhigh', 'max'];
   let modelOverride;
   let thinkingEffort = DEFAULT_THINKING_EFFORT;
