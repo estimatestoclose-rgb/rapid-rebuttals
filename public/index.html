@@ -1594,10 +1594,10 @@
 
   function updateLiveScore(){
     if(liveScoreEl) liveScoreEl.innerHTML = '&#9733; ' + score;
-    // #stickyScore isn't cached like liveScoreEl -- renderLog() tears down and rebuilds the whole
-    // sticky-avatar subtree (including this element) on every render, so a cached reference would
-    // go stale the moment that happens. Re-query by id each time instead; harmless no-op when the
-    // conversation log isn't on screen at all (no current objection selected yet).
+    // #stickyScore isn't cached like liveScoreEl -- renderLog() reuses the same sticky-avatar node
+    // across renders now (2026-12-17), but still fully recreates it on a round/persona change, which
+    // would make a cached reference go stale. Re-query by id each time instead; harmless no-op when
+    // the conversation log isn't on screen at all (no current objection selected yet).
     const stickyScoreEl = document.getElementById('stickyScore');
     if(stickyScoreEl) stickyScoreEl.innerHTML = '&#9733; ' + score;
   }
@@ -1945,21 +1945,48 @@
   }
 
   function renderLog(){
-    logEl.innerHTML = '';
-    const messagesWrap = document.createElement('div');
-    messagesWrap.className = 'log-messages';
+    // Changed 2026-12-17 per Martin (on his phone): he noticed the sticky avatar -- a large photo
+    // sitting in a position:sticky box, with an infinite mouth-flap animation while she's "talking"
+    // -- stays pinned on screen while you scroll, by design (see the .sticky-score comment on why
+    // that's intentional). But this function used to tear the ENTIRE log down (logEl.innerHTML='')
+    // and rebuild it, sticky avatar included, on every single render -- every rep line, every hint,
+    // every grade. Destroying and recreating a sticky, animating, 150-240px image element while the
+    // page is also mid-scroll (see main_scroll() below) forces the browser to redo sticky layout and
+    // restart the animation on every update -- that's what actually read as janky, not just the old
+    // instant-jump scroll fixed earlier. Fix: keep the same sticky-avatar DOM node across renders
+    // within a round (same objection, same persona) and only mutate its score text / talking class
+    // in place; only rebuild it from scratch when the round or persona actually changes. Everything
+    // below it (.log-messages) still gets cleared and rebuilt each time as before -- that part is
+    // cheap (plain text bubbles, no heavy images or running animations), so it's not worth the extra
+    // complexity of diffing it too right now.
+    let sticky = logEl.querySelector('.sticky-avatar');
     if(current){
-      const sticky = document.createElement('div');
-      sticky.className = 'sticky-avatar';
       const persona = avatarPersonaForObjection(OBJECTIONS[current]);
       const isTalking = speakingKey === current;
-      sticky.innerHTML = '<div class="sticky-score" id="stickyScore">&#9733; ' + score + '</div>'
-        + '<div class="avatar photo'+(isTalking?' talking':'')+'">'
-        + '<img class="mouth-closed" src="avatars/'+persona+'-closed.png" alt="'+persona+'">'
-        + '<img class="mouth-open" src="avatars/'+persona+'-open.png" alt="">'
-        + '</div>';
-      logEl.appendChild(sticky);
+      if(!sticky || sticky.dataset.persona !== persona){
+        if(sticky) sticky.remove();
+        sticky = document.createElement('div');
+        sticky.className = 'sticky-avatar';
+        sticky.dataset.persona = persona;
+        sticky.innerHTML = '<div class="sticky-score" id="stickyScore">&#9733; ' + score + '</div>'
+          + '<div class="avatar photo'+(isTalking?' talking':'')+'">'
+          + '<img class="mouth-closed" src="avatars/'+persona+'-closed.png" alt="'+persona+'">'
+          + '<img class="mouth-open" src="avatars/'+persona+'-open.png" alt="">'
+          + '</div>';
+        logEl.insertBefore(sticky, logEl.firstChild);
+      } else {
+        const scoreEl = sticky.querySelector('.sticky-score');
+        if(scoreEl) scoreEl.innerHTML = '&#9733; ' + score;
+        const avatarEl = sticky.querySelector('.avatar.photo');
+        if(avatarEl) avatarEl.classList.toggle('talking', isTalking);
+      }
+    } else if(sticky){
+      sticky.remove();
     }
+    const oldMessagesWrap = logEl.querySelector('.log-messages');
+    if(oldMessagesWrap) oldMessagesWrap.remove();
+    const messagesWrap = document.createElement('div');
+    messagesWrap.className = 'log-messages';
     logEl.appendChild(messagesWrap);
     const msgs = transcripts[current];
     if(msgs.length === 0){
