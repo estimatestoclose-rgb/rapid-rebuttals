@@ -221,7 +221,7 @@
   .coach-btn svg{width:15px;height:15px;flex:0 0 auto}
   .coach-btn:disabled{opacity:.4;cursor:not-allowed}
   .input-row{display:flex;gap:8px;align-items:flex-end}
-  .input-wrap{flex:1;min-width:0;display:flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 6px 5px 14px}
+  .input-wrap{position:relative;flex:1;min-width:0;display:flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:5px 6px 5px 14px}
   /* Per Martin, 2026-12-16 ("the wording is cut off and acting weird in all scenarios"): min-height
      is a floor against autosize() computing a wrong, near-zero height when it runs while the composer
      is still hidden (see the JS fix at restartObjection's call sites) -- CSS min-height always wins
@@ -232,10 +232,18 @@
   .send-btn{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;background:var(--accent);color:var(--accent-fg);border:none;border-radius:999px;padding:0 18px;height:42px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
   .send-btn svg{width:15px;height:15px;flex:0 0 auto}
   .send-btn:disabled{opacity:.4;cursor:not-allowed}
-  .mic-btn{flex:0 0 auto;width:34px;height:34px;border-radius:50%;border:none;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(22,35,58,0.25)}
-  .mic-btn svg{width:16px;height:16px}
+  /* Enlarged from 34px and given a resting pulse ring 2026-12-17 per Martin: the original size read as
+     a minor icon easy to miss entirely, and several real users (Martin included, after months of daily
+     use) never noticed it was pressable. Paired with .mic-callout below, a one-time nudge bubble. */
+  .mic-btn{flex:0 0 auto;width:42px;height:42px;border-radius:50%;border:none;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 1px 3px rgba(22,35,58,0.25);position:relative}
+  .mic-btn svg{width:19px;height:19px}
   .mic-btn.listening{background:var(--danger);color:#fff;animation:pulse 1.2s infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+  .mic-btn.unused::before{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--accent);opacity:0.55;animation:mic-ring 1.8s ease-out infinite}
+  @keyframes mic-ring{0%{transform:scale(0.85);opacity:0.6}100%{transform:scale(1.35);opacity:0}}
+  @media (prefers-reduced-motion: reduce){.mic-btn.unused::before{animation:none;display:none}}
+  .mic-callout{position:absolute;bottom:calc(100% + 12px);left:0;max-width:198px;background:var(--fg);color:#fff;font-size:0.76rem;line-height:1.35;font-weight:600;padding:8px 11px;border-radius:10px;box-shadow:0 4px 14px rgba(22,35,58,0.28);z-index:6;cursor:pointer}
+  .mic-callout::after{content:"";position:absolute;top:100%;left:17px;border:7px solid transparent;border-top-color:var(--fg)}
   .left-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .voice-toggle{background:var(--bg);border:1px solid var(--border);color:var(--fg-muted);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex:0 0 auto}
   .voice-toggle.voice-on{border-color:var(--accent);color:var(--accent)}
@@ -380,9 +388,10 @@
     <div class="input-row">
       <div class="input-wrap">
         <button class="mic-btn" id="micBtn" type="button" hidden aria-pressed="false" aria-label="Dictate your line" title="Dictate your line">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
         </button>
-        <textarea id="input" rows="1" placeholder="Type what you'd say to the homeowner..."></textarea>
+        <div class="mic-callout" id="micCallout" hidden>Press the mic to talk &mdash; for a realistic practice rep</div>
+        <textarea id="input" rows="1" placeholder="Press the mic to talk, or type here..."></textarea>
       </div>
       <button class="send-btn" id="sendBtn" type="button">
         <span>Send</span>
@@ -1451,7 +1460,35 @@
   const siteHeaderEl = document.getElementById('siteHeader');
   const bannerHost = document.getElementById('bannerHost');
   const micBtn = document.getElementById('micBtn');
+  const micCallout = document.getElementById('micCallout');
   const voiceToggleBtn = document.getElementById('voiceToggleBtn');
+  // Added 2026-12-17 per Martin: the mic button existed but was easy to never notice (small, unlabeled,
+  // and the composer's own placeholder told people to type) -- several real users, Martin included after
+  // months of daily use, never pressed it. A one-time nudge bubble plus a resting pulse ring on the mic
+  // itself, both cleared forever the first time the rep actually uses the mic (micOptedIn) or manually
+  // dismisses the bubble. Seen-state persists in localStorage so a returning rep isn't nagged again.
+  const MIC_CALLOUT_SEEN_KEY = 'rrMicCalloutSeen';
+  let micCalloutDismissed = false;
+  try{ micCalloutDismissed = localStorage.getItem(MIC_CALLOUT_SEEN_KEY) === '1'; } catch(e){}
+  let micCalloutTimer = null;
+  function dismissMicCallout(){
+    micCalloutDismissed = true;
+    micCallout.hidden = true;
+    clearTimeout(micCalloutTimer);
+    try{ localStorage.setItem(MIC_CALLOUT_SEEN_KEY, '1'); } catch(e){}
+  }
+  function maybeShowMicCallout(){
+    if(micOptedIn || micCalloutDismissed || !dictation || micBtn.hidden){
+      micCallout.hidden = true;
+      return;
+    }
+    if(screen !== 'drill'){ micCallout.hidden = true; return; }
+    if(!micCallout.hidden) return; // already showing, don't restart its timer
+    micCallout.hidden = false;
+    clearTimeout(micCalloutTimer);
+    micCalloutTimer = setTimeout(()=>{ micCallout.hidden = true; }, 9000);
+  }
+  micCallout.addEventListener('click', dismissMicCallout);
   function stopDictationIfListening(){
     clearTimeout(silenceTimer);
     if(dictation && listening){
@@ -1512,7 +1549,9 @@
     if(dictation){
       micBtn.classList.toggle('listening', listening);
       micBtn.setAttribute('aria-pressed', listening ? 'true' : 'false');
+      micBtn.classList.toggle('unused', !micOptedIn && !micCalloutDismissed);
     }
+    maybeShowMicCallout();
     voiceToggleBtn.hidden = !tts;
     if(tts){
       voiceToggleBtn.classList.toggle('voice-on', autoSpeak);
@@ -2341,9 +2380,15 @@
     const isEnded = ended[current] || gradedOnce[current];
     inputEl.disabled = isEnded;
     sendBtn.disabled = isEnded || busy;
+    // Wording changed 2026-12-17 per Martin: the old copy told people to type, which is exactly
+    // backwards for a tool meant to train a spoken, under-pressure skill -- only mention the mic
+    // when it's actually available (dictation truthy) in this browser, never promise it otherwise.
+    const micAvailable = !!dictation;
     inputEl.placeholder = isEnded
       ? 'Scenario complete — reset to try again'
-      : (awaitingOpener[current] ? 'Open with your door-knock pitch...' : 'Type what you’d say to the homeowner...');
+      : (awaitingOpener[current]
+          ? (micAvailable ? 'Press the mic, or type your door-knock pitch...' : 'Open with your door-knock pitch...')
+          : (micAvailable ? 'Press the mic to talk, or type here...' : 'Type what you’d say to the homeowner...'));
   }
 
   function renderScreen(){
@@ -4350,6 +4395,8 @@
     if(!dictation) return;
     if(listening){ clearTimeout(silenceTimer); dictation.stop(); return; }
     micOptedIn = true;
+    dismissMicCallout();
+    renderVoiceUI(); // clear the "unused" pulse ring immediately on intent, don't wait for onstart
     dictationSuppressed = false;
     dictationBase = inputEl.value;
     dictation.start().catch(err=>{

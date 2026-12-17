@@ -76,11 +76,25 @@
   @keyframes mouth-flap{0%,100%{opacity:0}50%{opacity:1}}
   @media (prefers-reduced-motion: reduce){.avatar-mini.talking img.mouth-open{animation:none;opacity:0}}
   .demo-thinking{font-size:0.78rem;color:var(--fg-muted);align-self:flex-start;padding:4px 2px}
+  #demoComposerWrap{position:relative}
   .demo-composer{display:flex;gap:8px}
-  .demo-composer input{flex:1;border:1.5px solid var(--border);border-radius:999px;padding:10px 14px;font-size:0.88rem;font-family:inherit}
+  .demo-composer input{flex:1;min-width:0;border:1.5px solid var(--border);border-radius:999px;padding:10px 14px;font-size:0.88rem;font-family:inherit}
   .demo-composer input:focus{outline:none;border-color:var(--accent)}
   .demo-composer button{background:var(--accent);color:#fff;border:none;border-radius:999px;padding:0 18px;font-weight:700;font-size:0.86rem;cursor:pointer;font-family:"Barlow",sans-serif}
   .demo-composer button:disabled{opacity:0.5;cursor:default}
+  /* Added 2026-12-17 per Martin: the landing-page demo was text-only with no voice option at all, even
+     though the real product is meant to train a skill people use while *speaking* under pressure, not
+     typing. Browser speech recognition isn't universal, so this degrades invisibly (button just never
+     appears) rather than erroring for unsupported browsers -- text stays the fallback either way. */
+  .demo-mic-btn{flex:0 0 auto;width:40px;height:40px;border-radius:50%;border:none;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;position:relative}
+  .demo-mic-btn svg{width:18px;height:18px}
+  .demo-mic-btn.listening{background:var(--danger);animation:demo-mic-pulse 1.2s infinite}
+  @keyframes demo-mic-pulse{0%,100%{opacity:1}50%{opacity:.55}}
+  .demo-mic-btn.unused::before{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid var(--accent);opacity:0.55;animation:demo-mic-ring 1.8s ease-out infinite}
+  @keyframes demo-mic-ring{0%{transform:scale(0.85);opacity:0.6}100%{transform:scale(1.35);opacity:0}}
+  @media (prefers-reduced-motion: reduce){.demo-mic-btn.unused::before{animation:none;display:none}}
+  .demo-mic-callout{position:absolute;bottom:calc(100% + 10px);left:0;max-width:210px;background:var(--fg);color:#fff;font-size:0.76rem;line-height:1.35;font-weight:600;padding:8px 11px;border-radius:10px;box-shadow:0 4px 14px rgba(22,35,58,0.28);z-index:6;cursor:pointer}
+  .demo-mic-callout::after{content:"";position:absolute;top:100%;left:17px;border:7px solid transparent;border-top-color:var(--fg)}
   .demo-turns{font-size:0.7rem;color:var(--fg-muted);text-align:center;margin-top:10px}
   .demo-wrap{text-align:center;padding-top:6px}
   .demo-wrap p{font-size:0.88rem;color:var(--fg);margin:0 0 12px;font-weight:600}
@@ -152,7 +166,11 @@
       </div>
     </div>
     <div id="demoComposerWrap">
+      <div class="demo-mic-callout" id="demoMicCallout" hidden>Press the mic to talk &mdash; for a realistic door-knock experience</div>
       <div class="demo-composer">
+        <button type="button" id="demoMicBtn" class="demo-mic-btn" hidden aria-label="Press to talk" title="Press to talk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
         <input type="text" id="demoInput" placeholder="Type what you'd say..." maxlength="300">
         <button type="button" id="demoSend">Send</button>
       </div>
@@ -186,6 +204,8 @@
   var demoComposerWrap = document.getElementById('demoComposerWrap');
   var demoWrap = document.getElementById('demoWrap');
   var demoWrapText = document.getElementById('demoWrapText');
+  var demoMicBtn = document.getElementById('demoMicBtn');
+  var demoMicCallout = document.getElementById('demoMicCallout');
 
   var avatarSeq = 0;
 
@@ -224,6 +244,7 @@
   function setBusy(busy){
     demoInput.disabled = busy;
     demoSend.disabled = busy;
+    demoMicBtn.disabled = busy;
     demoSend.textContent = busy ? '...' : 'Send';
   }
 
@@ -322,6 +343,69 @@
   demoInput.addEventListener('keydown', function(e){
     if (e.key === 'Enter') { e.preventDefault(); sendLine(); }
   });
+
+  // --- Voice input (added 2026-12-17 per Martin) -----------------------------------------------
+  // Single-utterance speech recognition: press the mic, say the line, it fills the box and sends
+  // automatically once the browser reports a final transcript -- closer to the real "say it, see
+  // what happens" pressure of a door-knock than typing. Falls back to invisible (button stays
+  // hidden) on any browser without SpeechRecognition; text input is untouched either way.
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var recognition = null, listening = false, micOptedIn = false;
+  var MIC_CALLOUT_SEEN_KEY = 'rrLandingMicCalloutSeen';
+  var micCalloutDismissed = false;
+  try { micCalloutDismissed = localStorage.getItem(MIC_CALLOUT_SEEN_KEY) === '1'; } catch (e) {}
+  var micCalloutTimer = null;
+
+  function dismissMicCallout(){
+    micCalloutDismissed = true;
+    demoMicCallout.hidden = true;
+    clearTimeout(micCalloutTimer);
+    try { localStorage.setItem(MIC_CALLOUT_SEEN_KEY, '1'); } catch (e) {}
+  }
+
+  function setListening(on){
+    listening = on;
+    demoMicBtn.classList.toggle('listening', on);
+    demoMicBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  if (SR) {
+    recognition = new SR();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    recognition.onresult = function(e){
+      var text = '';
+      for (var i = 0; i < e.results.length; i++) { text += e.results[i][0].transcript; }
+      demoInput.value = text;
+      if (e.results[e.results.length - 1].isFinal) {
+        setTimeout(function(){ if (!ended) sendLine(); }, 150);
+      }
+    };
+    recognition.onend = function(){ setListening(false); };
+    recognition.onerror = function(){ setListening(false); };
+
+    demoMicBtn.hidden = false;
+    demoMicBtn.classList.toggle('unused', true);
+    demoMicBtn.addEventListener('click', function(){
+      if (ended) return;
+      if (listening) { try { recognition.stop(); } catch (e) {} return; }
+      micOptedIn = true;
+      demoMicBtn.classList.remove('unused');
+      dismissMicCallout();
+      demoInput.value = '';
+      try { recognition.start(); setListening(true); } catch (e) {}
+    });
+    demoMicCallout.addEventListener('click', dismissMicCallout);
+
+    if (!micCalloutDismissed) {
+      setTimeout(function(){
+        if (micOptedIn || micCalloutDismissed || ended) return;
+        demoMicCallout.hidden = false;
+        micCalloutTimer = setTimeout(function(){ demoMicCallout.hidden = true; }, 9000);
+      }, 900);
+    }
+  }
 
   // The opening homeowner line is already in the HTML (not created via addBubble), so give it the
   // same talking moment on load -- she's "saying" that line as the page arrives.
