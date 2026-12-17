@@ -1471,7 +1471,15 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/change-password') {
     return handleChangePassword(req, res);
   }
-  if (req.method === 'GET') {
+  // Found live 2026-12-17 (Martin, checking why Google hadn't indexed the site yet): this only ever
+  // matched GET, so a HEAD request to ANY path -- including '/' itself -- fell through to the plain
+  // 404 below instead of serving the page. HEAD is exactly what a lot of crawlers, SEO checkers, and
+  // uptime/link-preview tools send first to see if a URL is even alive before bothering to GET it --
+  // a 404 there reads as "this page doesn't exist" regardless of what a real GET would have returned.
+  // serveStatic() itself doesn't care which method got it here, so just let HEAD through the same
+  // door as GET; it ends up sending a full body on a HEAD response, which is a minor departure from
+  // strict HTTP semantics but is what plenty of simple servers do and is harmless to any real client.
+  if (req.method === 'GET' || req.method === 'HEAD') {
     return serveStatic(req, res).catch((err) => {
       console.error('[static] serveStatic failed:', err && err.stack ? err.stack : err);
       if (!res.headersSent) {
