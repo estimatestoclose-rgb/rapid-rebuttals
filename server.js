@@ -510,6 +510,18 @@ async function handleReply(req, res) {
   const VALID_EFFORT_LEVELS = ['disabled', 'low', 'medium', 'high', 'xhigh', 'max'];
   let modelOverride;
   let thinkingEffort = DEFAULT_THINKING_EFFORT;
+  // Added 2026-12-17: the real reason the site got SLOWER after thinking went on by default wasn't
+  // the effort level -- it's that this one endpoint serves every AI call this app makes, including a
+  // dozen-plus tiny one-word classifier calls in public/index.html (garbled check, bounce/fabrication/
+  // lock/repeat/self-schedule/etc. semantic checks) that have no hard-rule content to reason about at
+  // all, and a single rep turn can chain several of these sequentially before or after the real reply.
+  // Those call sites now send {wantsThinking:false}; honor it here before the default/admin-override
+  // logic below, so the calls that gain nothing from thinking stop paying for it, while every call
+  // that doesn't explicitly opt out (including the real per-turn reply and its corrective retries,
+  // which still carry the full persona + hard-rule prompt) keeps the protected default.
+  if (parsed && parsed.wantsThinking === false) {
+    thinkingEffort = 'disabled';
+  }
   if (isAuthorizedAdmin(req)) {
     if (typeof parsed.testModel === 'string' && parsed.testModel.trim()) {
       modelOverride = parsed.testModel.trim();
