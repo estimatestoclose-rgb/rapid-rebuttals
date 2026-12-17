@@ -497,7 +497,16 @@ async function handleReply(req, res) {
   // behavior for every real call; the admin-only override (ADMIN_TOKEN header, not a session/account,
   // so no account ever needs extra privileges) still exists to A/B a different effort level, a
   // different model, or 'disabled' to go back to the old behavior for comparison.
-  const DEFAULT_THINKING_EFFORT = 'medium';
+  // Dropped from 'medium' to 'low' on 2026-12-17 (Martin, same day, after trying the live site and
+  // finding replies noticeably slower): measured live, 'medium' averaged ~5.7s/call vs ~1.2s with
+  // thinking disabled -- a real ~4-5x hit, not a hiccup. Checked whether 'low' gives up anything for
+  // that speed: ran two subtle-rudeness lines (condescension with no slur or trigger word -- the one
+  // case that still depends on the model's own judgment, since price-naming/capitulation/overt
+  // insults are guaranteed by the code-level regex checks above regardless of effort level) through
+  // both 'low' and 'medium' -- both closed the round correctly, 'low' meaningfully faster (~4.4s vs
+  // ~5.7s avg). Small sample, so keep an eye on it, but no evidence yet 'medium' buys anything 'low'
+  // doesn't for the one thing this setting actually controls.
+  const DEFAULT_THINKING_EFFORT = 'low';
   const VALID_EFFORT_LEVELS = ['disabled', 'low', 'medium', 'high', 'xhigh', 'max'];
   let modelOverride;
   let thinkingEffort = DEFAULT_THINKING_EFFORT;
