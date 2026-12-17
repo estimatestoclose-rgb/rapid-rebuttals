@@ -337,7 +337,7 @@
       row.querySelector('.bubble.homeowner').textContent = text;
       demoLog.appendChild(row);
       demoLog.scrollTop = demoLog.scrollHeight;
-      speakLine(text);
+      speakLine(text).then(maybeAutoStartMic);
       return;
     }
     var div = document.createElement('div');
@@ -477,6 +477,25 @@
     demoMicBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
 
+  // Same process as the logged-in app's maybeAutoStartMic() in public/index.html: once the visitor
+  // has pressed the mic at least once this round (micOptedIn), she no longer has to press it again --
+  // the mic reopens on its own right after the homeowner's line finishes playing, same as every
+  // homeowner line in the real app auto-restarts dictation once a rep has opted in once. Guarded the
+  // same way: only while opted in, only if recognition exists and isn't already listening, and never
+  // once the 3-line demo has ended (matches the app's `ended[key]` check). A short delay plus one retry
+  // mirrors the app's tryStart() -- SpeechRecognition can briefly refuse a start() called too soon
+  // after the previous one stopped.
+  function maybeAutoStartMic(){
+    if (!micOptedIn || !recognition || listening || ended) return;
+    demoInput.value = '';
+    var tryStart = function(attempt){
+      if (!recognition || listening || ended) return;
+      try { recognition.start(); setListening(true); }
+      catch (e) { if (attempt < 2) setTimeout(function(){ tryStart(attempt + 1); }, 400); }
+    };
+    setTimeout(function(){ tryStart(0); }, 150);
+  }
+
   function setupVoiceInput(){
     if (!SR) return;
     recognition = new SR();
@@ -526,7 +545,7 @@
     demoLog.hidden = false;
     demoComposerWrap.hidden = false;
     setupVoiceInput();
-    speakLine(transcript[0].text);
+    speakLine(transcript[0].text).then(maybeAutoStartMic);
   });
 })();
 </script>
