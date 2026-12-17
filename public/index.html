@@ -2483,11 +2483,27 @@
         : 'HARD RULE -- found live: the homeowner invented a specific first name for the rep and addressed them by it, out of nowhere, mid-round, when the rep had never actually given any name at all. The rep has NOT told you their name anywhere in this conversation. Do not address them by any name -- not a common first name, not a nickname, not a guess, nothing -- under any circumstances, until they actually say what it is out loud. If you would naturally use a name in this reply, use nothing, "you," or "hey" instead.');
     }
 
+    // 2026-12-17: for never_heard_of_you specifically, repeated live replay testing showed the
+    // homeowner closing the door (STATUS: CLOSED, a flat "never mind, I'll pass") on the rep's very
+    // first reply even when it was a textbook-correct answer (named the company, claimed local work,
+    // asked a specific house question) -- the SAME bad outcome the persona's prose rules above
+    // already explicitly forbid, in plain language, more than once. Reinforcing the persona text
+    // further did not change the measured outcome at all (re-tested, still failing most of the time).
+    // Putting a concrete worked example right next to the actual output-format instruction, as the
+    // very last thing the model reads before committing to LINE/STATUS/MOOD, is a different lever --
+    // examples placed immediately before the generation point tend to carry more weight than the same
+    // guidance stated earlier in a long persona paragraph. If this doesn't move the measured outcome
+    // either, the next step is a code-level guard (detect this pattern, reject/retry a CLOSED output)
+    // rather than more prompt text -- don't add a third round of persona prose on top of this.
+    const neverHeardExample = key === 'never_heard_of_you'
+      ? '\n\nWorked example for this exact situation, as the last thing to read before you answer: if this is your first reply this round, and the rep\'s line names the company, claims local work, and asks a specific question about your house -- for instance "we are Rock River Roofing and exteriors my name is Marty we\'ve worked a lot in your neighborhood and I couldn\'t help notice walking by that your gutters are clogged have you noticed that" -- the correct response looks like this:\nLINE: Rock River, huh -- I haven\'t really looked up there, but now that you mention it the gutters might be due for a clean-out. What did you notice exactly?\nSTATUS: SOFTENING\nMOOD: 2\nSTATUS: CLOSED is wrong for a rep line like that one, every time, with no exceptions -- it has everything the persona above says is enough to keep you engaged. Do not end the round there.'
+      : '';
     return sc.persona
       + '\n\nConversation so far:\n' + convo
       + '\n\nThis is a door-to-door canvassing conversation, not a full sales presentation. The realistic goal is NOT closing a sale on the spot -- it is: ' + sc.resolutionGoal + ' Only mark RESOLVED once that specific goal is actually reached. Showing real signs of opening up without fully reaching it is SOFTENING, not RESOLVED. Per the rules below, any calm, on-topic reply that does not fold still earns SOFTENING even if it does not use the exact technique above or reach that exact goal.'
       + '\n\nField technique a real trainer would teach for this exact objection: ' + sc.technique
       + '\n\n' + rules.join('\n\n')
+      + neverHeardExample
       + '\n\nRespond in exactly this three-line format, nothing else, no markdown, no reasoning or explanation before or after it:\nLINE: <only the words the homeowner would say out loud, one to three sentences>\nSTATUS: <one word, exactly one of HOLDING, SOFTENING, RESOLVED, or CLOSED>\nMOOD: <a single digit from 1 to 5>';
   }
 
