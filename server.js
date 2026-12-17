@@ -918,6 +918,29 @@ async function handleReply(req, res) {
   if (parsed && parsed.wantsThinking === false) {
     thinkingEffort = 'disabled';
   }
+  // Added 2026-12-17: the insurance-claim-pitch rule above (react skeptically to "you'd only owe
+  // your deductible if approved" type pitches) needs the model to actually reason about what the
+  // rep said, not just scan for a literal banned word like the huh/though rules do -- live testing
+  // with thinking off found it fired 0 times out of 4 varied live tries, the same failure mode that
+  // hit the price/capitulation/rudeness rules before those got thinking turned back on (see the big
+  // comment block above on DEFAULT_THINKING_EFFORT). Rather than reopen that latency tradeoff for
+  // every round -- Martin deliberately chose speed there -- only pay for thinking on the rare turn
+  // where the rep's own line actually touches this topic: a cheap keyword scan of the rep's latest
+  // line, and only then bump thinking on for that one call. Gated on parsed.state (the structured
+  // per-turn reply path) rather than a bare parsed.prompt so this never touches the many small
+  // classifier calls (garbled-speech check, etc.) that send {wantsThinking:false} and never carry a
+  // state/transcript at all; the explicit wantsThinking===false check above still wins if some future
+  // caller sends both.
+  const CLAIM_PITCH_KEYWORDS = /\b(deductible|insuran(ce|ure[rd])|insurer|claim(s|ed|ing)?|adjuster|adjust(ed|ing)?|policy)\b/i;
+  if (thinkingEffort === 'disabled' && parsed && parsed.wantsThinking !== false
+      && parsed.state && typeof parsed.state === 'object' && Array.isArray(parsed.state.transcript)) {
+    const repLines = parsed.state.transcript.filter(m => m && m.speaker === 'rep' && typeof m.text === 'string');
+    const lastRepLine = repLines.length ? repLines[repLines.length - 1].text : '';
+    if (CLAIM_PITCH_KEYWORDS.test(lastRepLine)) {
+      thinkingEffort = 'low';
+      console.log('[reply] claim-pitch keyword match, bumping thinking to "low" for this call only');
+    }
+  }
   if (isAuthorizedAdmin(req)) {
     if (typeof parsed.testModel === 'string' && parsed.testModel.trim()) {
       modelOverride = parsed.testModel.trim();
