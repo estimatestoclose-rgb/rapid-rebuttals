@@ -2819,6 +2819,50 @@
       let result = await sample(buildReplyPrompt(key), {modelTier:'default', cache:false});
       let parsed = parseReply(result && result.text);
 
+      // Code-level guard added 2026-12-17: two separate prompt-only attempts to stop never_heard_of_you
+      // from closing the door on the rep's very first reply -- a persona-prose reinforcement, then a
+      // worked few-shot example placed right next to the output-format instruction -- both measurably
+      // failed. Live replay testing against the exact historical failing line found this still happening
+      // roughly 4 times out of 5 after BOTH prompt fixes had shipped, no better than before either one.
+      // Per the plan already laid out in buildReplyPrompt's own comment (search "code-level guard"), this
+      // is that fallback: scoped narrowly to this one objection, the rep's very first reply only, and
+      // only when neither RUDENESS_RE nor CAPITULATION_RE actually matched the rep's line -- i.e. there
+      // is no real textual basis in the rep's own words for ending the round at all. Retry -> sharper
+      // retry -> deterministic status override, same escalation shape used throughout this file.
+      if(key === 'never_heard_of_you' && parsed.status === 'closed' && repTurnCount[key] === 1
+         && !RUDENESS_RE.test(text) && !CAPITULATION_RE.test(text)){
+        let neverHeardClosedFixed = false;
+        const neverHeardGuardPrompt = buildReplyPrompt(key)
+          + '\n\nCORRECTION REQUIRED: you answered STATUS: CLOSED on the rep\'s very first line this round ("' + text + '"), but that line has none of what CLOSED requires -- the rep didn\'t go quiet, fumble, over-apologize, repeat themselves, ramble, capitulate, or act rude or pushy; this is simply their opening line. STATUS: CLOSED is wrong here, every time, with no exceptions. Rewrite your reply as HOLDING or SOFTENING instead -- stay in character, engage with (or push back on, or ask about) whatever the rep actually said, but do not end the round. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+        try{
+          const neverHeardRetryResult = await sample(neverHeardGuardPrompt, {modelTier:'default', cache:false});
+          const neverHeardRetryParsed = parseReply(neverHeardRetryResult && neverHeardRetryResult.text);
+          if(neverHeardRetryParsed && neverHeardRetryParsed.line && neverHeardRetryParsed.status !== 'closed'){
+            result = neverHeardRetryResult; parsed = neverHeardRetryParsed; neverHeardClosedFixed = true;
+          }
+        } catch(neverHeardGuardErr){ /* treat as a failed first attempt -- fall through to the sharper retry */ }
+
+        if(!neverHeardClosedFixed){
+          const neverHeardGuard2Prompt = buildReplyPrompt(key)
+            + '\n\nCORRECTION REQUIRED: your last attempt STILL answered STATUS: CLOSED on the rep\'s very first, ordinary line ("' + text + '"). This is the second attempt -- STATUS: CLOSED is not an option for this reply, period. Pick HOLDING or SOFTENING. Respond in exactly the same three-line LINE/STATUS/MOOD format as before, nothing else -- no reasoning, explanation, or commentary before or after those three lines.';
+          try{
+            const neverHeardRetry2Result = await sample(neverHeardGuard2Prompt, {modelTier:'default', cache:false});
+            const neverHeardRetry2Parsed = parseReply(neverHeardRetry2Result && neverHeardRetry2Result.text);
+            if(neverHeardRetry2Parsed && neverHeardRetry2Parsed.line && neverHeardRetry2Parsed.status !== 'closed'){
+              result = neverHeardRetry2Result; parsed = neverHeardRetry2Parsed; neverHeardClosedFixed = true;
+            }
+          } catch(neverHeardGuard2Err){ /* fall through to the deterministic override below */ }
+        }
+
+        if(!neverHeardClosedFixed){
+          // Deterministic last resort, same philosophy as the other guards in this file: two real
+          // in-character rewrite attempts failed, so force the status itself rather than ship a door-
+          // close that both the general CLOSED rule and this objection's own rules agree is wrong. Keep
+          // whatever line text came back (usually fine on its own) and just stop it from ending the round.
+          parsed.status = 'softening';
+        }
+      }
+
       // Found live (reported by Martin): the homeowner asked the REP what time would work for HIM,
       // then set the appointment herself off his answer and the round won -- the rep never actually
       // had to close anything. There's already an explicit prompt rule banning this ("what evening are
