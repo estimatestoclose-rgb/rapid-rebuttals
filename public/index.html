@@ -33,7 +33,11 @@
 
   header{flex:0 0 auto;border-bottom:1px solid var(--border);background:var(--surface)}
   .header-inner{padding-block:10px 6px;max-width:760px;margin:0 auto;position:relative}
-  .live-score{position:absolute;top:22px;right:0;font-family:"Oswald",sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:.03em;color:var(--hero-1);background:#ffffff;border:1px solid rgba(0,0,0,0.05);border-radius:999px;padding:4px 12px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.08)}
+  .live-score{font-family:"Oswald",sans-serif;font-weight:700;font-size:0.88rem;letter-spacing:.03em;color:var(--hero-1);background:#ffffff;border:1px solid rgba(0,0,0,0.05);border-radius:999px;padding:4px 12px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,0.08)}
+  /* Added 2026-12-17 alongside the drill-title-row move above -- a real flex column (not absolute)
+     so live-score and logout-link sit as a right-aligned pair that lines up with the objection
+     title instead of floating at a fixed offset from the header. */
+  .drill-meta-col{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-left:auto}
   .point-toast-layer{position:fixed;top:70px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:1000}
   .point-toast{font-family:"Oswald",sans-serif;font-weight:700;letter-spacing:.03em;font-size:0.9rem;color:var(--accent-fg);background:var(--accent);border-radius:999px;padding:6px 16px;box-shadow:0 4px 14px rgba(0,0,0,0.35);text-transform:uppercase;animation:point-toast-pop 2.8s ease-out forwards;white-space:nowrap}
   .point-toast.big{font-size:1.1rem;padding:8px 20px}
@@ -247,7 +251,7 @@
      it, are hidden entirely during a practice round -- see headerBannerEl.hidden in the script).
      The home-screen logout control is .logout-link-inline above, sitting under the hero-blurb text. */
   .logout-link{display:none}
-  header.drill-mode .logout-link{display:block;position:absolute;top:50px;right:0;background:transparent;border:none;color:var(--fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0}
+  header.drill-mode .logout-link{display:block;background:transparent;border:none;color:var(--fg-muted);font-size:0.68rem;font-family:"Barlow",sans-serif;cursor:pointer;text-decoration:underline;padding:0}
 </style>
 </head>
 <body>
@@ -281,9 +285,17 @@
         Home
       </button>
       <h2 class="plain-title">The Objection Drill</h2>
+      <!-- Moved into the flex row 2026-12-17 (was position:absolute off to the side, pinned to a
+           fixed pixel offset from the header regardless of how tall the title above it actually was
+           -- on mobile, a long objection name wrapped to two lines and the title row grew taller than
+           the fixed offset accounted for, so the live-score/logout column visually collided with the
+           wrapped title text. As real flex children with margin-left:auto, this column now reflows
+           with the title's actual height instead of floating independently of it. -->
+      <div class="drill-meta-col">
+        <div class="live-score" id="liveScore">&#9733; 0</div>
+        <button class="logout-link" id="logoutBtn" type="button">Log out</button>
+      </div>
     </div>
-    <div class="live-score" id="liveScore">&#9733; 0</div>
-    <button class="logout-link" id="logoutBtn" type="button">Log out</button>
     <div class="brief" id="brief" hidden></div>
     <div class="mode-row" id="hardModeRow" hidden>
       <span>Hard mode &mdash; tougher pushback, +250 bonus for a win.</span>
@@ -1982,8 +1994,16 @@
     // composer's own textarea mid-resize), leaving the sticky composer sitting just out of view
     // instead of pinned to the bottom. Found live 2026-12-16, via Martin's fiancee: "as the chat
     // grows, the text box moves down and the page doesn't scroll to keep it in view."
+    // Changed 2026-12-17 per Martin ("jumpy ... not a smooth transition ... doesn't scroll up and
+    // down smoothly") -- this fired an instant, un-animated jump to the bottom on every single
+    // render (every rep line, every grade, every hint), which is most jarring right when a grade
+    // card lands, since that's often the longest single addition to the log. Smooth-scrolling it
+    // instead, while still honoring prefers-reduced-motion for anyone who's told their OS they don't
+    // want animated motion (same convention already used for the talking-avatar mouth animation
+    // above in the CSS).
     requestAnimationFrame(function(){
-      window.scrollTo(0, document.documentElement.scrollHeight);
+      const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: document.documentElement.scrollHeight, left: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
     });
   }
 
