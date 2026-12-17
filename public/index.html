@@ -1360,6 +1360,13 @@
   let repTurnCount = {}; // key -> number of rep messages sent this round
   let ended = {}; // key -> true once the round has concluded (resolved, or hit the turn cap)
   let grades = {}; // key -> 'red' | 'yellow' | 'green' (most recent grade)
+  // Found live 2026-12-17 (Martin): pressing "Get my grade" more than once on the same round paid
+  // out the full 200/500/+hardBonus points EVERY time, no cap -- a free, repeatable point farm with
+  // no new rep behavior behind it (same transcript, graded three times in a row in one real round,
+  // score climbing 900->1400->1900 off the same two lines). getGrade() never checked whether this
+  // round had already been graded before paying out. One grade per round now -- see
+  // renderGradeAvailability() and the end of getGrade() below.
+  let gradedOnce = {}; // key -> true once getGrade() has successfully paid out for this round
   let completed = {}; // key -> true once that objection has ever been resolved
   let sequentialMode = true; // true: home grid gates objections in ORDER, unlocking the next only after winning the current one
   let score = 0;
@@ -1403,7 +1410,7 @@
   const AUTO_ADVANCE_SECONDS = 2; // after a win, auto-move to the next objection this many seconds after the homeowner's line finishes playing (not from the moment the win happens)
   let autoAdvanceInterval = null;
   let autoAdvanceRemaining = 0;
-  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; plantedFactWillHappen[k] = false; graceGranted[k] = false; awaitingOpener[k] = false; houseScopingFacts[k] = null; });
+  ORDER.forEach(k=>{ transcripts[k] = []; startedAt[k] = null; scenarioStatus[k] = 'holding'; moodScore[k] = 3; repTurnCount[k] = 0; ended[k] = false; plantedFact[k] = null; plantedFactWillHappen[k] = false; graceGranted[k] = false; awaitingOpener[k] = false; houseScopingFacts[k] = null; gradedOnce[k] = false; });
 
   const homeScreenEl = document.getElementById('homeScreen');
   const statsRowEl = document.getElementById('statsRow');
@@ -1960,7 +1967,13 @@
     // cheap (plain text bubbles, no heavy images or running animations), so it's not worth the extra
     // complexity of diffing it too right now.
     let sticky = logEl.querySelector('.sticky-avatar');
-    if(current){
+    // Added 2026-12-17 per Martin: once the round's been graded (gradedOnce, see above -- grading is
+    // now final, one per round), the homeowner's part is over, so her avatar should go away instead of
+    // sitting there pinned on screen next to a finished, locked conversation. gradedOnce gets reset to
+    // false both on restartObjection() and on the fresh ORDER.forEach init, so the very next round
+    // (same objection reset, or a different one picked from Home) renders with current && !gradedOnce
+    // true again and the avatar comes right back.
+    if(current && !gradedOnce[current]){
       const persona = avatarPersonaForObjection(OBJECTIONS[current]);
       const isTalking = speakingKey === current;
       if(!sticky || sticky.dataset.persona !== persona){
@@ -2140,6 +2153,7 @@
     scenarioStatus[key] = 'holding'; repTurnCount[key] = 0; ended[key] = false; graceGranted[key] = false; staleTurnCount[key] = 0; localCredAwarded[key] = false; urgencyAwarded[key] = false;
     roundLogId[key] = (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ const r = Math.random()*16|0; return (c==='x'?r:(r&0x3|0x8)).toString(16); }));
     roundLogSentOutcome[key] = null;
+    gradedOnce[key] = false;
     plantedFact[key] = null;
     plantedFactWillHappen[key] = rollPlantedFactWillHappen();
     scheduleYesRoll[key] = Math.random() < 0.6;
@@ -2243,7 +2257,12 @@
   function renderGradeAvailability(){
     if(!current){ gradeBtn.disabled = true; return; }
     const repTurns = transcripts[current].filter(m=>m.speaker==='rep').length;
-    gradeBtn.disabled = repTurns < 1 || busy || sampleState !== 'ready';
+    gradeBtn.disabled = repTurns < 1 || busy || sampleState !== 'ready' || !!gradedOnce[current];
+    // Relabel once spent, so it reads as "already used" rather than just mysteriously greyed out --
+    // same reasoning as disabling it at all (see gradedOnce above). Targets the inner <span>, not
+    // the button itself, so the SVG icon beside the label survives the relabel.
+    const gradeBtnLabel = gradeBtn.querySelector('span');
+    if(gradeBtnLabel) gradeBtnLabel.textContent = gradedOnce[current] ? 'Graded' : 'Get my grade';
   }
 
   // Unlike the grade button, the hint button is available from the very first screen of a round
@@ -2290,7 +2309,11 @@
 
   function renderComposer(){
     if(!current) return;
-    const isEnded = ended[current];
+    // Added 2026-12-17 per Martin: grading used to be a mid-round action you could do any number of
+    // times and keep chatting after -- now that a grade is final (see gradedOnce above, one per
+    // round), getting graded should close out the chat too, same as a natural win/loss does, instead
+    // of leaving the composer open on a round that's already been scored.
+    const isEnded = ended[current] || gradedOnce[current];
     inputEl.disabled = isEnded;
     sendBtn.disabled = isEnded || busy;
     inputEl.placeholder = isEnded
@@ -3995,6 +4018,9 @@
       const letter = parseLetter(text) || {green:'B', yellow:'C', red:'D'}[color] || 'C';
       text = text.replace(/^OVERALL:\s*(RED|YELLOW|GREEN)\s*\n?/i, '').replace(/^LETTER:\s*[ABCDF]\s*\n?/i, '').trim();
       grades[key] = color;
+      // Set BEFORE the points below, not after -- this is what actually stops a second press of
+      // "Get my grade" on the same round from paying out again (see the gradedOnce comment up top).
+      gradedOnce[key] = true;
 
       if(color === 'green'){ streak += 1; if(streak > bestStreak) bestStreak = streak; } else { streak = 0; }
       // Per Martin, 2026-12-16 (Erin's second test run): a Red grade paying points at all undercut
