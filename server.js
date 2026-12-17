@@ -481,6 +481,26 @@ async function handleReply(req, res) {
     return sendJson(res, 500, { error: 'Server is missing ANTHROPIC_API_KEY -- set it in your environment and restart the server' });
   }
 
+  // Added 2026-12-17 (Martin, quality-check follow-up): an admin-only way to try a different model
+  // and/or extended thinking on a single reply call without redeploying -- used to A/B whether
+  // enabling thinking (or a stronger model) actually fixes the hard-rule-compliance misses found in
+  // that quality check, before committing to either one as a real, permanent change. Silently ignored
+  // for any non-admin session, so this can never be used by a normal user to run up API spend on a
+  // model they weren't supposed to have access to.
+  let modelOverride, thinkingBudgetOverride;
+  if (pool) {
+    const sessUser = await getSessionUser(req);
+    if (sessUser && sessUser.isAdmin) {
+      if (typeof parsed.testModel === 'string' && parsed.testModel.trim()) {
+        modelOverride = parsed.testModel.trim();
+      }
+      if (parsed.testThinkingBudget !== undefined) {
+        const budget = Number(parsed.testThinkingBudget);
+        if (Number.isFinite(budget) && budget >= 1024) thinkingBudgetOverride = Math.round(budget);
+      }
+    }
+  }
+
   // Found live 2026-12-16 (Martin, via his fiancee's own use of the site): the end-of-round grade
   // writeup was visibly cutting off mid-sentence. Every call through this one endpoint -- a single
   // short roleplay line and the much longer 7-section grade writeup alike -- shared this same fixed
@@ -497,11 +517,20 @@ async function handleReply(req, res) {
       maxTokens = Math.max(MIN_ALLOWED_TOKENS, Math.min(MAX_ALLOWED_TOKENS, Math.round(requested)));
     }
   }
+  // Extended thinking requires max_tokens to leave real room beyond the thinking budget itself, or
+  // the model burns the whole ceiling thinking and never emits the actual reply (see the comment on
+  // "thinking: disabled" below) -- so a thinking-budget test override also lifts the ceiling to fit it,
+  // independent of the normal MAX_ALLOWED_TOKENS clamp above (admin-only, see override block above).
+  if (thinkingBudgetOverride) {
+    maxTokens = Math.max(maxTokens, thinkingBudgetOverride + 300);
+  }
 
-  console.log('[reply] incoming prompt, ' + prompt.length + ' chars, max_tokens=' + maxTokens);
+  console.log('[reply] incoming prompt, ' + prompt.length + ' chars, max_tokens=' + maxTokens
+    + (modelOverride ? ', model_override=' + modelOverride : '')
+    + (thinkingBudgetOverride ? ', thinking_budget_override=' + thinkingBudgetOverride : ''));
 
   try {
-    const text = await callAnthropic(prompt, maxTokens, '[reply]');
+    const text = await callAnthropic(prompt, maxTokens, '[reply]', { model: modelOverride, thinkingBudget: thinkingBudgetOverride });
     sendJson(res, 200, { text });
   } catch (err) {
     if (err && err.upstreamStatus) {
@@ -517,8 +546,23 @@ async function handleReply(req, res) {
 // (a model can return non-text blocks ahead of the real reply) only exist once. Throws an Error
 // with an `upstreamStatus` property on a non-2xx upstream response, so callers can tell a bad
 // request/outage apart from a local bug.
-async function callAnthropic(prompt, maxTokens, logTag) {
+async function callAnthropic(prompt, maxTokens, logTag, overrides) {
   logTag = logTag || '[anthropic]';
+  overrides = overrides || {};
+  // overrides.model / overrides.thinkingBudget: admin-only test hooks (see handleReply) for A/B
+  // checking whether a different model or extended thinking changes reply quality/compliance.
+  // Never set from a normal request -- both default to this app's normal, cheap, no-thinking Haiku
+  // behavior when omitted.
+  const body = {
+    model: overrides.model || MODEL,
+    max_tokens: maxTokens,
+    // Haiku 5.5 does invisible "thinking" by default, and those tokens count against max_tokens --
+    // on a long prompt (this app's prompts grow every turn as the transcript builds up) it can burn
+    // the whole budget thinking and never produce the actual reply. This app needs short roleplay
+    // lines, not multi-step reasoning, so thinking is switched off entirely by default.
+    thinking: overrides.thinkingBudget ? { type: 'enabled', budget_tokens: overrides.thinkingBudget } : { type: 'disabled' },
+    messages: [{ role: 'user', content: prompt }]
+  };
   const upstream = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
@@ -526,16 +570,7 @@ async function callAnthropic(prompt, maxTokens, logTag) {
       'x-api-key': ANTHROPIC_API_KEY,
       'anthropic-version': '2023-06-01'
     },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: maxTokens,
-      // Haiku 5.5 does invisible "thinking" by default, and those tokens count against max_tokens --
-      // on a long prompt (this app's prompts grow every turn as the transcript builds up) it can burn
-      // the whole budget thinking and never produce the actual reply. This app needs short roleplay
-      // lines, not multi-step reasoning, so thinking is switched off entirely.
-      thinking: { type: 'disabled' },
-      messages: [{ role: 'user', content: prompt }]
-    })
+    body: JSON.stringify(body)
   });
 
   if (!upstream.ok) {
