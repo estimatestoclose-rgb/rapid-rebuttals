@@ -1012,6 +1012,18 @@
     "|\\bsorry (?:to|for) (?:bother|bothering) you\\b[\\s\\S]{0,35}\\bi\\b[\\s\\S]{0,25}\\b" + CAPITULATION_VERB_RE + "\\b",
     "i"
   );
+  // Added 2026-12-17, same quality-check pass that turned on adaptive thinking by default (see the
+  // long comment on DEFAULT_THINKING_EFFORT in server.js): rudeness toward the homeowner was the one
+  // hard rule of the three (price-naming, capitulation, rudeness) that had no code-level guarantee at
+  // all -- live testing found the model missed it (softened instead of closing) the same way
+  // price-naming and capitulation used to get missed, before THEY got a regex guarantee above.
+  // Deliberately narrow scope, same philosophy as those two: this only catches the least ambiguous
+  // cases -- outright profanity, and a direct second-person insult aimed at her or her judgment
+  // ("you're an idiot", "you'd be a fool to..."). It is NOT a replacement for the thinking-effort fix --
+  // most real rudeness (sarcasm, condescension, talking down to her without ever using a trigger word)
+  // has no fixed shape a regex can reliably catch, which is exactly why thinking is the primary fix
+  // there and this is only a backstop for the cases that don't need judgment to spot.
+  const RUDENESS_RE = /(?:f+u+c+k+\w*|sh[i1]t+\w*|b[i1]tch\w*|assh[o0]le\w*|dumbass\w*)\b|\byou'?(?:re|r|d be|ll be)\b[\s\S]{0,20}\b(?:an?\s+)?(?:idiot|moron|morons|stupid|dumb|pathetic|fool|foolish|incompetent|clueless)\b/i;
   // Found live: she re-raised "I don't know who you guys are" FOUR separate times across one round,
   // each time worded just differently enough to dodge the exact-repeat check above, even after the rep
   // directly gave the company name twice. It eventually resolved, but only on the very last allowed
@@ -2587,6 +2599,27 @@
         "I'm not comfortable with a figure like that from a guess -- I'll pass."
       ];
       const line = priceLossLines[Math.floor(Math.random()*priceLossLines.length)];
+      moodScore[key] = 5;
+      transcripts[key].push({speaker:'homeowner', text: line, time: elapsed(key), mood: 5});
+      scenarioStatus[key] = 'closed';
+      ended[key] = true;
+      speakLine(key, line, null);
+      transcripts[key].push({speaker:'system', text:'The door closed there. Get your grade below to see what to change, or reset to try again.', loss:true});
+      flashLoss(); playLossTone();
+      renderAll();
+      inputEl.focus();
+      return;
+    }
+
+    if(RUDENESS_RE.test(text)){
+      // Profanity or a direct insult aimed at her -- guarantee the loss in code rather than trust the
+      // model to always catch it (see RUDENESS_RE above for why this is deliberately narrow).
+      const rudeLossLines = [
+        "Excuse me? That is not how you talk to someone in their own doorway. We're done here.",
+        "Whoa -- no, I don't have to stand here for that. Goodbye.",
+        "That's uncalled for. I'm closing the door now."
+      ];
+      const line = rudeLossLines[Math.floor(Math.random()*rudeLossLines.length)];
       moodScore[key] = 5;
       transcripts[key].push({speaker:'homeowner', text: line, time: elapsed(key), mood: 5});
       scenarioStatus[key] = 'closed';
