@@ -2658,7 +2658,7 @@
       busy = true; sendBtn.disabled = true;
       try{
         const garbledCheckPrompt = 'A door-to-door sales rep is talking to a homeowner using speech-to-text, which sometimes drops words or letters mid-transmission. The rep just said: "' + text + '"\n\nIs this a genuine, complete thought a real person would say out loud -- even if short, blunt, or casually worded -- or does it look cut off, garbled, or missing words/letters, the kind of thing a real listener could not actually understand and would need repeated? Answer with exactly one word: COMPLETE or GARBLED.';
-        const garbledCheckResult = await sample(garbledCheckPrompt, {modelTier:'default', cache:false});
+        const garbledCheckResult = await sample(garbledCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
         const garbledCheckText = ((garbledCheckResult && garbledCheckResult.text) || '').trim().toUpperCase();
         if(garbledCheckText.indexOf('GARBLED') !== -1){
           // An STT glitch isn't a real exchange -- don't burn the rep's turn budget or move her mood
@@ -2707,7 +2707,7 @@
       if(!bounceTriggered && parsed.line && /\?/.test(parsed.line)){
         try{
           const bounceSemanticPrompt = 'A door-to-door sales rep is selling a free home-improvement estimate visit to a homeowner. The rep\'s last line was:\n"' + text + '"\n\nThe homeowner is about to reply with this line:\n"' + parsed.line + '"\n\nDoes the homeowner\'s line ask the REP what day, time, or timing works for HIM, is convenient for him, or he has in mind -- i.e. does it hand the scheduling decision back to the rep instead of the homeowner deciding or clearly answering herself? This counts even if "time" or "day" is phrased loosely (e.g. "what did you have in mind for timing"). Answer with exactly one word, nothing else: BOUNCE if it asks the rep to supply or decide a day/time/timing, or NORMAL if it does not.';
-          const bounceSemanticResult = await sample(bounceSemanticPrompt, {modelTier:'default', cache:false});
+          const bounceSemanticResult = await sample(bounceSemanticPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const bounceSemanticText = ((bounceSemanticResult && bounceSemanticResult.text) || '').trim().toUpperCase();
           if(bounceSemanticText.indexOf('BOUNCE') !== -1){ bounceTriggered = true; }
         } catch(bounceSemanticErr){ /* if the classifier call fails, fall back to the regex-only result rather than blocking the turn */ }
@@ -2864,7 +2864,7 @@
       if(!schedulingAlreadyRaised && parsed.line && !volunteeredScheduling){
         try{
           const semVolunteerCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nNeither the rep nor the homeowner has raised scheduling, a visit, an appointment, or a free estimate anywhere in this conversation yet.\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes this reply, in any way, initiate or move toward getting someone to physically come look at, inspect, or work on something -- proposing a visit, asking what it would take to set one up, offering to exchange contact information for that purpose, asking about anyone\'s availability, or anything similar -- even with no specific day or time named and even if it is phrased as a question? Answer YES only if the homeowner\'s reply is the one introducing this idea. If it only expresses a general need, worry, or curiosity without moving toward actually arranging anything, answer NO. Answer with exactly one word: YES or NO.';
-          const semVolunteerCheckResult = await sample(semVolunteerCheckPrompt, {modelTier:'default', cache:false});
+          const semVolunteerCheckResult = await sample(semVolunteerCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const semVolunteerCheckText = ((semVolunteerCheckResult && semVolunteerCheckResult.text) || '').trim().toUpperCase();
           if(semVolunteerCheckText.indexOf('YES') !== -1){ volunteeredScheduling = true; }
         } catch(semVolunteerCheckErr){ /* if the check call fails, just keep the original reply */ }
@@ -2954,7 +2954,7 @@
           const nonAnswerCheckPrompt = repGaveConcreteProof
             ? ('The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.')
             : ('The rep (canvasser) just asked: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nThe rep\'s line above is a direct, specific, substantive question. Does the homeowner\'s planned reply actually answer that SPECIFIC question -- even briefly, even while still staying skeptical overall -- or does it ignore the question entirely, answer a different question instead, or just restate an earlier point without ever addressing what was actually asked? Answer with exactly one word: ENGAGED or IGNORED.');
-          const checkResult = await sample(nonAnswerCheckPrompt, {modelTier:'default', cache:false});
+          const checkResult = await sample(nonAnswerCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const checkText = ((checkResult && checkResult.text) || '').trim().toUpperCase();
           if(checkText.indexOf('IGNORED') !== -1){
             const nonAnswerCorrectivePrompt = buildReplyPrompt(key) + (repGaveConcreteProof
@@ -2979,7 +2979,7 @@
                   ? ('The rep (canvasser) just said: "' + text + '"\n\nThe homeowner is about to reply: "' + nonAnswerRetryParsed.line + '"\n\nThe rep\'s line above contains a specific, concrete piece of proof or detail (a name, a license/badge number, a phone number, a supervisor\'s contact info, a specific nearby job). Does the homeowner\'s planned reply actually acknowledge or engage with that SPECIFIC piece of information -- even briefly, even while still staying skeptical overall -- or does it ignore it entirely, restate an old doubt without reference to it, or raise a brand new, unrelated stalling reason instead? Answer with exactly one word: ENGAGED or IGNORED.')
                   : ('The rep (canvasser) just asked: "' + text + '"\n\nThe homeowner is about to reply: "' + nonAnswerRetryParsed.line + '"\n\nThe rep\'s line above is a direct, specific, substantive question. Does the homeowner\'s planned reply actually answer that SPECIFIC question -- even briefly, even while still staying skeptical overall -- or does it ignore the question entirely, answer a different question instead, or just restate an earlier point without ever addressing what was actually asked? Answer with exactly one word: ENGAGED or IGNORED.');
                 try{
-                  const recheckResult = await sample(recheckPrompt, {modelTier:'default', cache:false});
+                  const recheckResult = await sample(recheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
                   const recheckText = ((recheckResult && recheckResult.text) || '').trim().toUpperCase();
                   if(recheckText.indexOf('IGNORED') === -1){
                     result = nonAnswerRetryResult; parsed = nonAnswerRetryParsed; nonAnswerFixed = true;
@@ -3219,7 +3219,7 @@
       if(!scheduleYesRoll[key] && (TWO_TIME_CHOICE_RE.test(text) || isSingleTimeOffer) && parsed.line && declarativeDaytime(parsed.line)){
         try{
           const selfScheduleCheckPrompt = 'A door-to-door sales rep offered the homeowner this scheduling option: "' + text + '"\n\nThe homeowner then replied: "' + parsed.line + '"\n\nDid the homeowner ACCEPT the day/time the rep just offered (confirming that same option, possibly with an ordinary condition like a family member needing to be home), or did she instead PROPOSE A DIFFERENT, new day/time of her own that the rep never offered? Answer with exactly one word: ACCEPTED or PROPOSED.';
-          const selfScheduleCheckResult = await sample(selfScheduleCheckPrompt, {modelTier:'default', cache:false});
+          const selfScheduleCheckResult = await sample(selfScheduleCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const selfScheduleCheckText = ((selfScheduleCheckResult && selfScheduleCheckResult.text) || '').trim().toUpperCase();
           if(selfScheduleCheckText.indexOf('PROPOSED') !== -1){
             const selfScheduleCorrectivePrompt = buildReplyPrompt(key)
@@ -3264,7 +3264,7 @@
       if(parsed.line && parsed.line.length > 150){
         try{
           const infoDumpCheckPrompt = 'A door-to-door sales rep said this to a homeowner: "' + text + '"\n\nThe homeowner replied: "' + parsed.line + '"\n\nDoes the homeowner\'s reply stack three or more separate, specific unprompted facts or details (exact measurements, ages, a list of multiple distinct issues, and similar) into this one answer -- more than a direct answer plus at most one extra detail -- the way a property listing or inspection report would, rather than how a real person casually talks at their own front door? Answer with exactly one word: NORMAL or OVERLOADED.';
-          const infoDumpCheckResult = await sample(infoDumpCheckPrompt, {modelTier:'default', cache:false});
+          const infoDumpCheckResult = await sample(infoDumpCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const infoDumpCheckText = ((infoDumpCheckResult && infoDumpCheckResult.text) || '').trim().toUpperCase();
           if(infoDumpCheckText.indexOf('OVERLOADED') !== -1){
             const infoDumpCorrectivePrompt = buildReplyPrompt(key)
@@ -3288,7 +3288,7 @@
       if(parsed.line && /\?/.test(parsed.line)){
         try{
           const reraiseCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes the homeowner\'s reply ask about something -- who is coming, when, what it costs, what\'s involved, or anything else -- that the rep\'s own line just directly stated or answered a moment ago? Only answer ANSWERED if the rep\'s line genuinely already said it plainly; if the rep\'s line did not actually cover it, answer NEW. Answer with exactly one word: NEW or ANSWERED.';
-          const reraiseCheckResult = await sample(reraiseCheckPrompt, {modelTier:'default', cache:false});
+          const reraiseCheckResult = await sample(reraiseCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const reraiseCheckText = ((reraiseCheckResult && reraiseCheckResult.text) || '').trim().toUpperCase();
           if(reraiseCheckText.indexOf('ANSWERED') !== -1){
             const reraiseCorrectivePrompt = buildReplyPrompt(key)
@@ -3311,7 +3311,7 @@
       if(parsed.line){
         try{
           const fabricationCheckPrompt = 'A door-to-door sales rep just said this to a homeowner: "' + text + '"\n\nThe homeowner is about to reply: "' + parsed.line + '"\n\nDoes the homeowner\'s reply refer to a specific detail -- a job, address, street, neighbor, name, or number -- as something the rep just said, mentioned, or is talking about, when the rep\'s actual line above never stated that specific detail at all? Only answer FABRICATED if the homeowner\'s reply attributes a specific detail to the rep that the rep\'s line did not actually say. If the rep\'s line did state it, or the homeowner isn\'t attributing anything specific to the rep, answer GROUNDED. Answer with exactly one word: GROUNDED or FABRICATED.';
-          const fabricationCheckResult = await sample(fabricationCheckPrompt, {modelTier:'default', cache:false});
+          const fabricationCheckResult = await sample(fabricationCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const fabricationCheckText = ((fabricationCheckResult && fabricationCheckResult.text) || '').trim().toUpperCase();
           if(fabricationCheckText.indexOf('FABRICATED') !== -1){
             const fabricationCorrectivePrompt = buildReplyPrompt(key)
@@ -3365,7 +3365,7 @@
       if(lastHomeownerLine && parsed.line && !repeatedPriorLine){
         try{
           const semRepeatCheckPrompt = 'A homeowner in a door-to-door sales roleplay just said this on her PREVIOUS turn: "' + lastHomeownerLine + '"\n\nShe is about to say this on her NEXT turn: "' + parsed.line + '"\n\nIgnoring exact wording, is the next line making substantively the SAME point or demand as the previous line -- no real new information, no actual movement toward a decision, just the same stance restated -- or does it genuinely move the conversation forward (a real new concern, a clearer commitment, an actual answer to something new)? Answer with exactly one word: SAME or ADVANCING.';
-          const semRepeatCheckResult = await sample(semRepeatCheckPrompt, {modelTier:'default', cache:false});
+          const semRepeatCheckResult = await sample(semRepeatCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
           const semRepeatCheckText = ((semRepeatCheckResult && semRepeatCheckResult.text) || '').trim().toUpperCase();
           if(semRepeatCheckText.indexOf('SAME') !== -1){
             const semRepeatCorrectivePrompt = buildReplyPrompt(key)
@@ -3798,7 +3798,7 @@
         if((scenarioStatus[key] === 'softening' || scenarioStatus[key] === 'resolved') && parsed.line){
           try{
             const lockCheckPrompt = 'A door-to-door sales rep is practicing objection handling. The homeowner just said: "' + parsed.line + '"\n\nA real WIN here requires a specific day/time for an in-person VISIT that is treated as ALREADY SET to happen -- not pending her decision afterward. Her own phone number or contact info is good technique but is NEVER by itself enough to win -- only a locked day/time for an in-person visit counts. Important distinction: whether the VISIT happens is completely different from whether she ultimately decides to BUY anything -- a line can lock in a specific visit at a specific day/time while still leaving the eventual purchase decision open (needing a spouse\'s okay before actually buying, wanting to see the real numbers before deciding, "I\'ll run it by him first," or similar) -- that is a real, locked VISIT with a normal, realistic condition on the purchase decision only, not a stall, and should be scored LOCKED. This includes a line that mentions checking with a spouse but still explicitly tells the rep to go ahead and schedule it anyway ("put it down for now," "go ahead and pencil me in," "book it, I\'ll sort it out with him") -- that is a locked visit with an ordinary purchase-side condition, not a stall, even though a spouse is mentioned. Only score it STALL if the VISIT ITSELF is what is left pending or undecided -- leaving something (a quote, a brochure, information) for her to look over on her own time with no actual visit scheduled, a vague promise to schedule or decide on a visit later, offering just a phone number or contact info without an actual set visit, needing to check with a spouse before the VISIT itself can even be put on the calendar (as opposed to before the eventual purchase), or similar -- even if a day or time word appears somewhere in the sentence. Does the line above lock in a genuine, finished VISIT commitment (regardless of whether the purchase decision itself is still open), or is the VISIT ITSELF actually what\'s left undecided? Answer with exactly one word: LOCKED or STALL.';
-            const lockCheckResult = await sample(lockCheckPrompt, {modelTier:'default', cache:false});
+            const lockCheckResult = await sample(lockCheckPrompt, {modelTier:'default', cache:false, wantsThinking:false});
             const lockCheckText = ((lockCheckResult && lockCheckResult.text) || '').trim().toUpperCase();
             if(lockCheckText.indexOf('STALL') !== -1){
               scenarioStatus[key] = 'holding';
@@ -4095,6 +4095,17 @@
     // higher value here because it asks for a much longer, multi-section response than a single line.
     const body = { prompt };
     if(opts && opts.maxTokens){ body.maxTokens = opts.maxTokens; }
+    // Added 2026-12-17 (Martin, reported the live site got SLOWER after thinking went on by default,
+    // not faster after dropping the effort level -- the real cause wasn't the effort level, it was
+    // that every single /api/reply call was paying the thinking tax, including the dozen-plus tiny
+    // one-word classifier calls sprinkled through this file (garbled check, bounce/fabrication/lock/
+    // repeat/etc. semantic checks) that have no hard-rule content to reason about at all, and a single
+    // rep turn can chain several of these sequentially before or after the real reply. Call sites for
+    // those pass {wantsThinking:false} so the server skips thinking on exactly the calls that gain
+    // nothing from it, instead of paying the latency everywhere. Omitted (the default), the server
+    // still applies its own default effort -- this is opt-OUT, not opt-in, so a call site that forgets
+    // to think about this still gets the safe/protected behavior.
+    if(opts && opts.wantsThinking === false){ body.wantsThinking = false; }
     const res = await fetch('/api/reply', {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
