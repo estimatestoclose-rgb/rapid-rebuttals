@@ -761,21 +761,26 @@ const OBJECTIONS = {
     const name = profile ? profile.name : 'Karen';
     return name.toLowerCase();
   }
-  // Personas with mood-variant avatar art (annoyed closed+open PNG pair) generated 2026-12-18.
-  // Any other persona (e.g. 'frank', who isn't wired to a live objection today) falls back to the
-  // plain neutral pair below rather than requesting a nonexistent '-annoyed-*' file and 404ing.
+  // Mood-variant avatar art (happy/annoyed closed+open PNG pairs) generated 2026-12-18, generated
+  // as separate Recraft chat-edit threads per mouth-state rather than from one locked pose/seed.
   //
-  // Found live 2026-12-18 (Martin): the 'happy' art (score <= 2) read as way too happy/exaggerated
-  // to be genuine for a homeowner who is still working through an objection, on top of a separate
-  // eye-squint mismatch bug between its closed/open frames. Rather than chase a toned-down happy
-  // redraw right now, happy scores just fall back to the original neutral pair below (same as
-  // score 3) -- the angry/annoyed pair stays, since that one reads correctly and has no mismatch.
-  // The happy PNGs are left on disk in case a subtler version gets revisited later.
+  // Found live 2026-12-18 (Martin): first the 'happy' pair read as way too happy/exaggerated for a
+  // homeowner still working an objection, AND had a closed-vs-open eye-squint mismatch (closed =
+  // soft/squinted, open = wide/round) that made the mouth-flap talking animation look like blinking.
+  // Dropped happy first, kept 'annoyed' since static review of it looked consistent. Then Martin
+  // caught live that 'annoyed' has the SAME eye mismatch (confirmed worst on Karen: annoyed-closed
+  // has wide round eyes, annoyed-open has a real squint -- Diane/Linda are closer but not exact
+  // either). This is not a one-off fluke to patch image-by-image -- it's the generation method:
+  // closed and open mouth-states were each generated as independent Recraft edits with nothing
+  // actually locking eye shape/eyebrow angle between the two frames, so drift here is expected, not
+  // exceptional. Disabling ALL mood-variant art for now (every score falls back to the original,
+  // pre-existing plain neutral pair) rather than keep chasing individual pairs one at a time. All 12
+  // mood-variant PNGs are left on disk, unused, in case a properly pose-locked regeneration process
+  // (e.g. one seed/base image edited for mouth only, never redrawn from scratch per frame) gets
+  // tried later.
   const MOOD_VARIANT_PERSONAS = new Set(['karen','diane','linda']);
-  // Buckets the 1-5 moodScore into the 2 avatar-art states currently in use. Scores 1-3 all reuse
-  // the original plain closed/open PNGs (neutral); only 4-5 switch to the annoyed pair.
+  // Buckets the 1-5 moodScore into avatar-art states. Currently always 'neutral' -- see note above.
   function moodBucket(score){
-    if(score >= 4) return 'annoyed';
     return 'neutral';
   }
   function clampMood(n){
