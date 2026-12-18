@@ -761,6 +761,18 @@ const OBJECTIONS = {
     const name = profile ? profile.name : 'Karen';
     return name.toLowerCase();
   }
+  // Personas with mood-variant avatar art (happy/annoyed closed+open PNG pairs) generated
+  // 2026-12-18. Any other persona (e.g. 'frank', who isn't wired to a live objection today) falls
+  // back to the plain neutral pair below rather than requesting a nonexistent '-happy-*'/'-annoyed-*'
+  // file and 404ing.
+  const MOOD_VARIANT_PERSONAS = new Set(['karen','diane','linda']);
+  // Buckets the 1-5 moodScore into the 3 avatar-art states we actually have assets for.
+  // Score 3 (neutral) reuses the original plain closed/open PNGs -- no new assets needed there.
+  function moodBucket(score){
+    if(score <= 2) return 'happy';
+    if(score >= 4) return 'annoyed';
+    return 'neutral';
+  }
   function clampMood(n){
     n = parseInt(n, 10);
     if(isNaN(n)) return 3;
@@ -2106,15 +2118,21 @@ const OBJECTIONS = {
     if(current && !gradedOnce[current]){
       const persona = avatarPersonaForObjection(OBJECTIONS[current]);
       const isTalking = speakingKey === current;
+      // Mood-variant art (added 2026-12-18): only karen/diane/linda have happy/annoyed PNG pairs today,
+      // so an unmapped persona (e.g. frank, not currently wired to any live objection) always renders
+      // as 'neutral', which just reuses the original plain -closed/-open pair below -- no 404 risk.
+      const bucket = MOOD_VARIANT_PERSONAS.has(persona) ? moodBucket(moodScore[current] || 3) : 'neutral';
+      const moodSuffix = bucket === 'neutral' ? '' : ('-' + bucket);
       if(!sticky || sticky.dataset.persona !== persona){
         if(sticky) sticky.remove();
         sticky = document.createElement('div');
         sticky.className = 'sticky-avatar';
         sticky.dataset.persona = persona;
+        sticky.dataset.mood = bucket;
         sticky.innerHTML = '<div class="sticky-score" id="stickyScore">&#9733; ' + score + '</div>'
           + '<div class="avatar photo'+(isTalking?' talking':'')+'">'
-          + '<img class="mouth-closed" src="avatars/'+persona+'-closed.png" alt="'+persona+'">'
-          + '<img class="mouth-open" src="avatars/'+persona+'-open.png" alt="">'
+          + '<img class="mouth-closed" src="avatars/'+persona+moodSuffix+'-closed.png" alt="'+persona+'">'
+          + '<img class="mouth-open" src="avatars/'+persona+moodSuffix+'-open.png" alt="">'
           + '</div>';
         logEl.insertBefore(sticky, logEl.firstChild);
       } else {
@@ -2122,6 +2140,16 @@ const OBJECTIONS = {
         if(scoreEl) scoreEl.innerHTML = '&#9733; ' + score;
         const avatarEl = sticky.querySelector('.avatar.photo');
         if(avatarEl) avatarEl.classList.toggle('talking', isTalking);
+        // Mood changed but persona (and therefore the sticky node) didn't: update just the two <img>
+        // src attributes in place rather than tearing down and recreating the sticky node, preserving
+        // the anti-jank fix above (recreating this element mid-scroll is what caused visible jank).
+        if(sticky.dataset.mood !== bucket){
+          sticky.dataset.mood = bucket;
+          const closedImg = sticky.querySelector('img.mouth-closed');
+          const openImg = sticky.querySelector('img.mouth-open');
+          if(closedImg) closedImg.src = 'avatars/'+persona+moodSuffix+'-closed.png';
+          if(openImg) openImg.src = 'avatars/'+persona+moodSuffix+'-open.png';
+        }
       }
     } else if(sticky){
       sticky.remove();
