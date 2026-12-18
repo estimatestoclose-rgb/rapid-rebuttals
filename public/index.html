@@ -761,15 +761,20 @@ const OBJECTIONS = {
     const name = profile ? profile.name : 'Karen';
     return name.toLowerCase();
   }
-  // Personas with mood-variant avatar art (happy/annoyed closed+open PNG pairs) generated
-  // 2026-12-18. Any other persona (e.g. 'frank', who isn't wired to a live objection today) falls
-  // back to the plain neutral pair below rather than requesting a nonexistent '-happy-*'/'-annoyed-*'
-  // file and 404ing.
+  // Personas with mood-variant avatar art (annoyed closed+open PNG pair) generated 2026-12-18.
+  // Any other persona (e.g. 'frank', who isn't wired to a live objection today) falls back to the
+  // plain neutral pair below rather than requesting a nonexistent '-annoyed-*' file and 404ing.
+  //
+  // Found live 2026-12-18 (Martin): the 'happy' art (score <= 2) read as way too happy/exaggerated
+  // to be genuine for a homeowner who is still working through an objection, on top of a separate
+  // eye-squint mismatch bug between its closed/open frames. Rather than chase a toned-down happy
+  // redraw right now, happy scores just fall back to the original neutral pair below (same as
+  // score 3) -- the angry/annoyed pair stays, since that one reads correctly and has no mismatch.
+  // The happy PNGs are left on disk in case a subtler version gets revisited later.
   const MOOD_VARIANT_PERSONAS = new Set(['karen','diane','linda']);
-  // Buckets the 1-5 moodScore into the 3 avatar-art states we actually have assets for.
-  // Score 3 (neutral) reuses the original plain closed/open PNGs -- no new assets needed there.
+  // Buckets the 1-5 moodScore into the 2 avatar-art states currently in use. Scores 1-3 all reuse
+  // the original plain closed/open PNGs (neutral); only 4-5 switch to the annoyed pair.
   function moodBucket(score){
-    if(score <= 2) return 'happy';
     if(score >= 4) return 'annoyed';
     return 'neutral';
   }
