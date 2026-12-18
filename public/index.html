@@ -269,15 +269,26 @@
   .hero-deco{position:absolute;inset:0;width:100%;height:100%;opacity:0.5;pointer-events:none}
   header.drill-mode .hero-deco{display:none}
   .header-inner{position:relative;z-index:1}
-  .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 0 8px}
+  /* padding-bottom trimmed 8px -> 4px, 2026-12-18 per Martin: once .hero-right-col above sits flush
+     with the title instead of offset below it, the banner's own height (which auto-fits its tallest
+     column) was left with a visible empty strip of blue underneath Account/Log out that used to be
+     filled by that column's own now-removed offset. The left column (title + tagline) is the deeper
+     one now, so it still governs the floor here -- this leaves it a slim but real 4px clearance, not
+     flush against the edge. */
+  .hero-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 0 4px}
   .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
   .hero-title .accent{color:var(--hero-accent)}
   .hero-tagline{margin-top:14px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
   /* Per Martin, 2026-12-17: on the home screen, this block (the blurb + Account + Log out) sat
      right at the bottom of the hero banner, almost touching the live-score pill that renders just
      below the banner in .drill-title-row -- cramped, no breathing room. margin-top:40px was pushing
-     it down toward that edge; tightened so it sits higher in the banner instead. */
-  .hero-right-col{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-top:20px}
+     it down toward that edge; tightened so it sits higher in the banner instead.
+     Per Martin, 2026-12-18: still sat lower than "THE CANVASSING OBJECTION DRILL" title text on the
+     opposite side -- removed the remaining margin-top entirely so this column is flush with the title's
+     own top instead of offset below it (both are plain flex children of .hero-banner with no margin of
+     their own needed to align -- align-items:flex-start already lines them up once this is gone). See
+     .hero-banner's padding-bottom below for the matching reduction now that this column ends higher. */
+  .hero-right-col{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin-top:0}
   .hero-blurb{font-size:0.72rem;line-height:1.4;color:var(--hero-fg-muted);text-align:right;text-transform:uppercase;letter-spacing:.02em}
   .hero-blurb b{color:#fff;display:block}
   @media (max-width:520px){ .hero-blurb{display:none} }
