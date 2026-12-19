@@ -960,7 +960,7 @@ function stripRepeatedLeadIn(line, priorHomeownerLines) {
 // at the door; keeps the model's own final answer after the last one (and after a trailing "so:" style
 // colon, which is how these leaks hand off to the real answer). A plain conversational "Wait,
 // Wednesday is what I said" does not match and is left alone.
-const SELF_CORRECTION_RE = /(actually,? that'?s a problem|wait,? i need to fix (that|this)|i need to fix (that|this)|let me (fix|redo|rephrase) (that|this)|wait,? that'?s (wrong|not right)|i shouldn'?t (originate|propose|bring up|volunteer))/gi;
+const SELF_CORRECTION_RE = /(actually,? that'?s a problem|wait,? i need to fix (that|this)|i need to fix (that|this)|let me (fix|redo|rephrase) (that|this)|wait,? that'?s (wrong|not right)|i shouldn'?t (originate|propose|bring up|volunteer)|(?:sorry|oops|wait),?\s*(?:the word\s*)?["\u201c'][^"\u201d']{0,20}["\u201d']\s*(?:is|was)\s*(?:banned|not allowed|off-limits)|\b(?:that word|the word ["\u201c'][^"\u201d']{0,20}["\u201d']) is (?:banned|not allowed))/gi;
 function stripSelfCorrection(line) {
   let last = null;
   let m;
@@ -1046,7 +1046,10 @@ function groundTradeCategoryWords(line, repTextLower, groundedFactsLower) {
     // produced broken text live ("not in the market for new windows or doors" -> "new them or
     // doors"); bare occurrences are left alone and caught by the QA scanner instead.
     const plural = /s$/.test(word);
-    out = out.replace(new RegExp('\\b(the|your|my|those|these|our)\\s+' + word + '\\b', 'gi'), plural ? 'those' : 'that');
+    // A place someone stands ("from the driveway", "on the deck") is a location, not a claimed project -- live
+    // 2026-12-19 it turned "what did you see from the driveway?" into "from that?".
+    const placeGuard = (word === 'driveway' || word === 'deck') ? '(?<!\\b(?:from|in|on|up|down|across|at|by|off|onto|into)\\s)' : '';
+    out = out.replace(new RegExp(placeGuard + '\\b(the|your|my|those|these|our)\\s+' + word + '\\b', 'gi'), plural ? 'those' : 'that');
   }
   return out;
 }
