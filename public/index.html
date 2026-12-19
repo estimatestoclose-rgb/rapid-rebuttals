@@ -1636,7 +1636,7 @@ const OBJECTIONS = {
   }
 
   // Per-round speech health, sent with the round log (clientDiag) so the weekly QA scan can check avatar speech on
-  // real devices: a=lines asked to speak, s=actually started, e=errors, f=visual fallbacks, err=first error code,
+  // real devices: a=lines asked to speak, s=actually started, e=errors, r=retries on the default voice, f=visual fallbacks, err=first error code,
   // off=lines shown while the voice toggle was off, none=lines shown with no speech engine at all.
   const ttsDiagByRound = {};
   function ttsDiagFor(key){ const id = roundLogId[key] || ('k:' + key); return ttsDiagByRound[id] || (ttsDiagByRound[id] = {}); }
@@ -4635,7 +4635,7 @@ const OBJECTIONS = {
           const synth = window.speechSynthesis;
           const diag = (opts && opts.diag) || null;
           if(settleCurrent){ const prev = settleCurrent; settleCurrent = null; prev(); }
-          let settled = false, started = false, fallbackTimer = null;
+          let settled = false, started = false, fallbackTimer = null, retried = false;
           const t0 = Date.now();
           const words = String(text || '').trim().split(/\s+/).length;
           const expectedMs = Math.max(1200, Math.min(9000, Math.round(words / 2.6 * 1000)));
@@ -4653,7 +4653,9 @@ const OBJECTIONS = {
           if(params.pitch) u.pitch = params.pitch;
           if(params.rate) u.rate = params.rate;
           const picked = pickVoiceFor(opts && opts.voice);
-          if(picked.voice) u.voice = picked.voice;
+          // Chrome for Android: setting a voice without a matching lang is unspecified behavior (often silent), and
+          // Android reports tags like en_US -- normalize to BCP 47. Added 2026-12-19 (Martin, Android: mouths moved, no sound).
+          if(picked.voice){ u.voice = picked.voice; u.lang = String(picked.voice.lang || 'en-US').replace('_', '-'); } else { u.lang = 'en-US'; }
           // Found live (reported by Martin, phone): "buttery"/Frank -- the app's ONLY male persona --
           // came out in a female-sounding voice across every objection that uses it, on a device whose
           // only available English voice doesn't match either gender hint list, so every persona shares
@@ -4672,7 +4674,11 @@ const OBJECTIONS = {
           u.onstart = ()=>{ if(!started){ started = true; if(diag) diag.s = (diag.s||0) + 1; } };
           u.onend = ()=>{
             if(fallbackTimer) return; // fallback already owns the timing
-            if(!started && (Date.now() - t0) < Math.min(800, expectedMs * 0.3)){ runFallback('instant_end'); return; }
+            const el = Date.now() - t0;
+            if(!started && el < Math.min(800, expectedMs * 0.3)){ runFallback('instant_end'); return; }
+            // Android: some engines fire onend while the audio is still playing -- keep the mouth going to roughly
+            // the line's real length instead of stopping mid-sentence.
+            if(started && el < expectedMs * 0.4){ runFallback('early_end'); return; }
             done();
           };
           u.onerror = (e)=>{
@@ -4680,10 +4686,21 @@ const OBJECTIONS = {
             if(code === 'interrupted' || code === 'canceled'){ done(); return; } // we replaced it ourselves
             if(diag){ diag.e = (diag.e||0) + 1; if(!diag.err) diag.err = String(code).slice(0, 24); }
             if(started && !fallbackTimer){ done(); return; }
+            // Martin tests on Android: a specific voice (often a network voice) can fail outright while the device's
+            // default voice works. Retry once on the default voice before falling back to a silent mouth-flap.
+            if(!retried && u.voice && !fallbackTimer){
+              retried = true; if(diag) diag.r = (diag.r||0) + 1;
+              const u2 = new SpeechSynthesisUtterance(text);
+              u2.lang = String((u.voice && u.voice.lang) || 'en-US').replace('_', '-'); u2.pitch = u.pitch; u2.rate = u.rate;
+              u2.onstart = u.onstart; u2.onend = u.onend; u2.onerror = (e2)=>{ const c2 = (e2 && e2.error) || 'error'; if(c2 === 'interrupted' || c2 === 'canceled'){ done(); return; } if(started){ done(); return; } runFallback('retry_' + c2); };
+              currentUtterance = u2;
+              try { synth.speak(u2); } catch(err){ runFallback('throw'); }
+              return;
+            }
             runFallback(code); // never hang the game on a TTS failure, and never leave her frozen
           };
           watchdog = setTimeout(()=>{ if(!started && !settled) runFallback('no_start'); }, 1500);
-          const go = ()=>{ if(settled) return; try { synth.speak(u); } catch(err){ runFallback('throw'); } };
+          const go = ()=>{ if(settled) return; try { if(synth.paused && synth.resume) synth.resume(); synth.speak(u); } catch(err){ runFallback('throw'); } };
           if(synth.speaking || synth.pending){ synth.cancel(); setTimeout(go, 80); } else { go(); }
         });
       },
@@ -4710,32 +4727,52 @@ const OBJECTIONS = {
   // impossible to fix blind -- without knowing what's actually on the device, every attempted fix was a
   // guess, and the last one made things worse. Never runs unless this exact query param is present.
   if(/(?:^|[?&])voices=1(?:&|$)/.test(location.search)){
-    (function(){
-      function renderVoiceDebug(){
-        if(!('speechSynthesis' in window)) return;
+    // 2026-12-19 (Martin, Android: mouths move, no sound): besides listing voices, a "Test speech" button speaks a
+    // short line with the device default voice and with each English voice, and prints what the engine did
+    // (start / end / error code / no response). Screenshot it and send it back -- that pinpoints the device problem.
+    window.addEventListener('DOMContentLoaded', function(){
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:0;z-index:999999;background:#fff;color:#000;font:13px/1.45 monospace;padding:14px;overflow:auto;';
+      const list = document.createElement('pre'); list.style.cssText = 'white-space:pre-wrap;margin:0 0 10px;';
+      const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Test speech';
+      btn.style.cssText = 'font:600 16px sans-serif;padding:12px 18px;border-radius:10px;border:0;background:#1c4fc0;color:#fff;margin:6px 0 10px;';
+      const out = document.createElement('pre'); out.style.cssText = 'white-space:pre-wrap;margin:0;';
+      box.appendChild(list); box.appendChild(btn); box.appendChild(out); document.body.appendChild(box);
+      function renderList(){
+        if(!('speechSynthesis' in window)){ list.textContent = 'VOICE DEBUG -- window.speechSynthesis is not supported on this browser.'; btn.hidden = true; return; }
         const voices = window.speechSynthesis.getVoices();
-        const pre = document.createElement('pre');
-        pre.style.cssText = 'position:fixed;inset:0;z-index:999999;margin:0;background:#fff;color:#000;font:12px/1.4 monospace;padding:14px;overflow:auto;white-space:pre-wrap;';
-        pre.textContent = voices.length
-          ? 'VOICE DEBUG -- ' + voices.length + ' voice(s) on this device:\n\n' + voices.map(function(v,i){ return i + '. ' + v.name + '  |  lang=' + v.lang + '  |  local=' + v.localService + '  |  default=' + v.default; }).join('\n')
-          : 'VOICE DEBUG -- speechSynthesis.getVoices() returned 0 voices (still loading, or unsupported).';
-        document.body.appendChild(pre);
+        const ua = navigator.userAgent || '';
+        const pwa = !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
+        list.textContent = 'VOICE DEBUG -- ' + (/Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS' : 'desktop') + (pwa ? ', home-screen app' : ', browser') + '\n'
+          + (voices.length ? voices.length + ' voice(s):\n' + voices.map(function(v,i){ return i + '. ' + v.name + ' | ' + v.lang + ' | ' + (v.localService ? 'local' : 'network') + (v.default ? ' | DEFAULT' : ''); }).join('\n')
+                           : 'getVoices() returned 0 voices -- the phone\'s text-to-speech engine has no voices (check Settings > Text-to-speech).');
       }
-      if(!('speechSynthesis' in window)){
-        window.addEventListener('DOMContentLoaded', function(){
-          const pre = document.createElement('pre');
-          pre.style.cssText = 'position:fixed;inset:0;z-index:999999;margin:0;background:#fff;color:#000;font:12px/1.4 monospace;padding:14px;';
-          pre.textContent = 'VOICE DEBUG -- window.speechSynthesis is not supported on this browser.';
-          document.body.appendChild(pre);
-        });
-      } else {
-        window.addEventListener('DOMContentLoaded', function(){
-          renderVoiceDebug();
-          window.speechSynthesis.onvoiceschanged = renderVoiceDebug;
-          setTimeout(renderVoiceDebug, 1200); // some mobile engines populate the list late with no event
-        });
+      function runTest(){
+        const synth = window.speechSynthesis;
+        const log = function(m){ out.textContent += m + '\n'; };
+        out.textContent = 'Speech test -- did you HEAR each one?\n';
+        const en = synth.getVoices().filter(function(v){ return /^en/i.test(v.lang); });
+        const tests = [{ label:'device default voice (none set)', voice:null }].concat(en.slice(0, 5).map(function(v){ return { label: v.name + ' [' + v.lang + ', ' + (v.localService ? 'local' : 'network') + ']', voice: v }; }));
+        let i = 0;
+        (function next(){
+          if(i >= tests.length){ log('DONE -- screenshot this screen and send it to Claude.'); return; }
+          const t = tests[i++]; const t0 = Date.now(); let started = false, finished = false;
+          const u = new SpeechSynthesisUtterance('Testing, one, two, three.');
+          if(t.voice){ u.voice = t.voice; u.lang = String(t.voice.lang).replace('_', '-'); } else { u.lang = 'en-US'; }
+          window.__voiceTestU = u; // keep a reference so the engine can't garbage-collect it mid-test
+          log('Test ' + i + ': ' + t.label);
+          const finish = function(msg){ if(finished) return; finished = true; log('   ' + msg); setTimeout(next, 500); };
+          u.onstart = function(){ started = true; log('   start +' + (Date.now() - t0) + 'ms'); };
+          u.onend = function(){ finish('end +' + (Date.now() - t0) + 'ms' + (started ? '' : ' (start never fired)')); };
+          u.onerror = function(e){ finish('ERROR "' + (e && e.error) + '" +' + (Date.now() - t0) + 'ms'); };
+          setTimeout(function(){ finish('no response after 6s (speaking=' + synth.speaking + ', pending=' + synth.pending + ', paused=' + synth.paused + ')'); if(!started) synth.cancel(); }, 6000);
+          try { if(synth.paused) synth.resume(); synth.speak(u); } catch(err){ finish('speak() threw: ' + err); }
+        })();
       }
-    })();
+      btn.addEventListener('click', runTest);
+      renderList();
+      if('speechSynthesis' in window){ window.speechSynthesis.onvoiceschanged = renderList; setTimeout(renderList, 1200); }
+    });
   }
 
   // --- Voice input: browser-native speech recognition (Chrome/Edge; not all browsers support this) ---
