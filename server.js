@@ -466,7 +466,7 @@ function readBody(req, limitBytes) {
       key:"not_interested", name:"Not Interested", voice:"glassy", quickBrushOff:true, leadGoal:true,
       objectionLine:"Sorry, not interested.",
       brief:"The single most common brush-off at the door. The fix isn't arguing with \"not interested\" -- it's earning a few more seconds with something specific and local, not a generic pitch.",
-      persona:"You are roleplaying as a homeowner who just opened the door to a stranger (a canvasser). Your reflexive first reaction is \"sorry, not interested,\" said quickly, and you're already half-closing the door. You're not rude or hostile, just guarded and trying to end this fast, the way most people are with an unannounced visitor. You only pause and give the canvasser more time if they say something specific and locally credible in their very next line -- naming a real, concrete reason this is relevant to your actual house or neighborhood (not a generic \"we're in the area\" line) -- rather than just repeating that they're not trying to sell you anything or asking you to just listen. If they say something generic or just ask you to reconsider without new information, restate \"not interested\" a bit more firmly and start closing the door further. Stay in character. Respond with ONLY what you'd say out loud, one to two short sentences. No stage directions, no meta-commentary.",
+      persona:"You are roleplaying as a homeowner who just opened the door to a stranger (a canvasser). Your reflexive first reaction is \"sorry, not interested,\" said quickly, and you're already half-closing the door. You're not rude or hostile, just guarded and trying to end this fast, the way most people are with an unannounced visitor. You only pause and give the canvasser more time if they say something specific and locally credible in their very next line -- naming a real, concrete reason this is relevant to your actual house or neighborhood (not a generic \"we're in the area\" line) -- rather than just repeating that they're not trying to sell you anything or asking you to just listen. If they say something generic or just ask you to reconsider without new information, restate \"not interested\" a bit more firmly and start closing the door further. Once the canvasser HAS given you that kind of specific, local reason and you have paused to hear them out, your 'not interested' has done its job -- it was a reflex about buying something from a stranger, not a position you have to keep defending for the rest of the conversation. From then on, respond to what they actually say next: if they ask a real question about your house, answer it honestly in your own words (using your background facts), instead of repeating back the hook they already gave you or restating that you are not in the market. If they then offer a specific day/time for a free, quick look while they are already working on your street, that is not buying anything -- agree to the time, or counter with a different time that works better, rather than falling back to 'not in the market' or 'I'll pass.' Found live (2026-12-19): the rep named a neighbor's roof job two doors down, then asked about lifted shingles from last month's windstorm, then offered tomorrow at 5 or Thursday morning -- and the replies re-asked 'roof two doors down?' as if that hook were brand new, ignored the shingle question entirely, and ended with 'I'm still not in the market for a roof right now, so I'll pass for today.' Not being in the market to BUY is completely compatible with letting someone take a free look; never treat those as the same thing. Stay in character. Respond with ONLY what you'd say out loud, one to two short sentences. No stage directions, no meta-commentary.",
       technique:"The standard door-to-door fix for a reflexive \"not interested\" is a specific, local hook in the very next sentence -- a neighbor's name or address, something visibly true about their home (their roof age, their gutters, a storm that hit the area) -- instead of a generic opener or arguing with the brush-off itself.",
       resolutionGoal:"the rep gets a specific day/time for a scheduled company visit -- pausing the door-closing to hear a short pitch is a good first crack in the brush-off, and getting a phone number along the way is good, credited technique, but neither one is the goal itself or on its own resolves the round.",
       winMessage:"You turned a flat brush-off into a booked visit!"
@@ -927,9 +927,11 @@ function groundTradeCategoryWords(line, repTextLower, groundedFactsLower) {
   return out;
 }
 
-// Fix 4: the cant_afford_it stuck-loop. Scoped to this one objection for now (the one with direct
-// live evidence and a documented technique to check against), not generalized to every objection --
-// same cautious, evidence-only scoping already used for the "number" ban. Rather than ask the model
+// Fix 4: the stuck-loop guard. Started as cant_afford_it only; extended to not_interested later the
+// same day (Martin's call, after live testing showed it still looping). Scoped per objection via
+// LOOP_BREAKER_REQUIREMENTS below -- only objections with direct live evidence and a documented
+// technique to check against, not generalized to every objection, same cautious, evidence-only
+// scoping already used for the "number" ban. Rather than ask the model
 // to notice it's repeating itself (the existing no-repeat rule already asks for exactly this and
 // isn't holding), this computes word-overlap between the new line and the homeowner's own last line
 // directly (cheap, local, no model call) and -- only when the rep has ALREADY done what this
@@ -952,29 +954,49 @@ function jaccardSimilarity(a, b) {
   const union = wa.size + wb.size - inter;
   return union === 0 ? 0 : inter / union;
 }
-const REP_TIME_OFFER_RE = /\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|\d{1,2}(:\d{2})?\s*(am|pm)\b)\b/i;
+// Tightened 2026-12-19 when this was extended to not_interested: the first version also matched bare
+// "today/tonight/morning/afternoon/evening," which a rep says constantly without offering a time at
+// all ("good afternoon," "we're on your street today"). Now requires an actual day name, "tomorrow,"
+// or a real clock time ("at 4," "around 5:30," "6pm").
+const REP_TIME_OFFER_RE = /\b(tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekend)\b|\b(at|around) (\d{1,2}(:\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)\b|\b\d{1,2}(:\d{2})?\s*(am|pm|a\.m\.|p\.m\.|o'?clock)/i;
 const REP_NO_PRESSURE_RE = /\b(free|no obligation|no-obligation|zero obligation|no cost|no pressure|no strings|financing|payment plan)\b/i;
-// A new line that actually commits to something concrete (agrees to a time, confirms a yes) is real
-// forward motion even if it happens to share a lot of vocabulary with her last line (same topic,
-// different outcome) -- never treat that as a stuck loop just because the words overlap.
-const PROGRESS_SIGNAL_RE = /\b(yes|yeah|sure|okay,? that works|that works|sounds good|works for me|let'?s do (it|that)|i'?ll see you|see you (then|at)|i guess (that|it) works)\b/i;
+// not_interested's technique is a specific, local hook (a neighbor, the street, a storm, something
+// shared about the houses on the block) -- this is the code-level check for "the rep actually did that."
+const REP_LOCAL_HOOK_RE = /\b(neighbou?rs?|next door|doors? (down|over)|down the (street|road|block)|across the street|(on|up|along) (this|your|the) (street|block|road)|around the corner|storm|hail|wind ?storm|wind damage|same (year|builder)|(this|your) neighbou?rhood)\b/i;
+// A line where she is actually leaving ("I'll pass," "have a good day") is never upgraded -- forcing
+// SOFTENING onto a goodbye would read as nonsense to the player. Those are left exactly as the model
+// returned them (the persona text is what has to fix that case, not this guard).
+const EXIT_SIGNAL_RE = /\b(i'?ll pass|have a good (one|day|night|evening)|take care|goodbye|no thanks)\b/i;
 // Threshold set from real stuck-loop data, not guessed: the three consecutive homeowner lines in
-// the live transcript that originally surfaced this bug (2026-12-19 full sweep) scored 0.18, 0.30,
-// and 0.24 against each other on this same word-overlap measure -- 0.15 catches all three pairs
-// with a small margin, while still requiring real, substantial shared vocabulary (this is content
-// words only, stopwords already excluded, so 0.15 is not a low bar).
+// the live cant_afford_it transcript that originally surfaced this bug (2026-12-19 full sweep)
+// scored 0.18, 0.30, and 0.24 against each other on this word-overlap measure -- 0.15 catches all
+// three pairs with a small margin, while still requiring real, substantial shared vocabulary
+// (content words only, stopwords already excluded).
 const STUCK_LOOP_SIMILARITY_THRESHOLD = 0.15;
-function maybeBreakCantAffordItLoop(objectionKey, newLine, newStatus, transcript) {
-  if (objectionKey !== 'cant_afford_it' || newStatus !== 'HOLDING') return newStatus;
-  if (PROGRESS_SIGNAL_RE.test(newLine)) return newStatus; // she's actually committing to something -- not stuck
+// Per-objection "the rep has already done what this objection's technique calls for" checks. Every
+// regex listed must match somewhere in the rep's lines so far before a stuck HOLDING is upgraded.
+// Only objections with direct live evidence of the stuck loop are listed; anything not here is
+// never touched by this guard.
+const LOOP_BREAKER_REQUIREMENTS = {
+  cant_afford_it: [REP_TIME_OFFER_RE, REP_NO_PRESSURE_RE],   // acknowledged + free/no-pressure framing + a real time
+  not_interested: [REP_TIME_OFFER_RE, REP_LOCAL_HOOK_RE],    // a specific local hook + a real time
+};
+// Note: an earlier version also skipped this upgrade when her line contained an agreement word
+// ("yeah," "sure," "that works"). Removed when generalizing: upgrading HOLDING to SOFTENING on a line
+// where she's agreeing is the correct direction anyway, and "Yeah, I hear you, but..." used as a
+// filler opener was blocking real stuck lines from being caught.
+function maybeBreakStuckLoop(objectionKey, newLine, newStatus, transcript) {
+  const requirements = LOOP_BREAKER_REQUIREMENTS[objectionKey];
+  if (!requirements || newStatus !== 'HOLDING') return newStatus;
+  if (EXIT_SIGNAL_RE.test(newLine)) return newStatus;
   const homeownerLines = transcript.filter((m) => m && m.speaker === 'homeowner' && typeof m.text === 'string');
   if (homeownerLines.length < 2) return newStatus; // need at least 2 prior homeowner lines to call this a loop
   const lastHomeownerLine = homeownerLines[homeownerLines.length - 1].text;
   const similarity = jaccardSimilarity(newLine, lastHomeownerLine);
   if (similarity < STUCK_LOOP_SIMILARITY_THRESHOLD) return newStatus; // not a repeat -- leave status as the model gave it
   const repText = transcript.filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string').map((m) => m.text).join(' \n ');
-  if (REP_TIME_OFFER_RE.test(repText) && REP_NO_PRESSURE_RE.test(repText)) {
-    console.log('[reply] cant_afford_it stuck-loop guard fired: jaccard=' + similarity.toFixed(2) + ', forcing HOLDING -> SOFTENING');
+  if (requirements.every((re) => re.test(repText))) {
+    console.log('[reply] ' + objectionKey + ' stuck-loop guard fired: jaccard=' + similarity.toFixed(2) + ', forcing HOLDING -> SOFTENING');
     return 'SOFTENING';
   }
   return newStatus;
@@ -1011,7 +1033,7 @@ function postProcessReply(rawText, state) {
     if (typeof state.plantedFact === 'string') groundedFactsLower.push(state.plantedFact.toLowerCase());
     line = groundTradeCategoryWords(line, repTextLower, groundedFactsLower);
 
-    status = maybeBreakCantAffordItLoop(state.objectionKey, line, status, transcript);
+    status = maybeBreakStuckLoop(state.objectionKey, line, status, transcript);
 
     return 'LINE: ' + line + '\nSTATUS: ' + status + '\nMOOD: ' + mood;
   } catch (err) {
