@@ -1189,8 +1189,14 @@ function stripInventedSpouseCondition(line) {
   let removedPrev = false;
   for (const sen of sentences) {
     if (SPOUSE_WORD_RE.test(sen) && SPOUSE_COND_RE.test(sen)) {
-      const cut = sen.replace(/,?\s+(?:but|though|as long as|so long as|assuming|only if|if|since)\b[\s\S]*$/i, '');
-      if (cut !== sen && !SPOUSE_WORD_RE.test(cut) && cut.trim().split(/\s+/).length >= 2) {
+      let cut = sen.replace(/,?\s+(?:but|though|as long as|so long as|assuming|only if|if|since)\b[\s\S]*$/i, '');
+      if (cut === sen || SPOUSE_WORD_RE.test(cut)) {
+        // No conjunction to cut at: keep the leading comma-separated clauses that don't mention the spouse.
+        const parts = sen.split(/,\s*/); const lead = [];
+        for (const part of parts) { if (SPOUSE_WORD_RE.test(part)) break; lead.push(part); }
+        cut = lead.join(', ');
+      }
+      if (cut && cut !== sen && !SPOUSE_WORD_RE.test(cut) && cut.trim().split(/\s+/).length >= 2) {
         kept.push(cut.replace(/[,;:\s]+$/, '') + '.');
       }
       removedPrev = true;
@@ -1219,13 +1225,13 @@ const HO_AVAIL_RE = /\b(home|free|available|off|work|works|working|better|best|g
 // because the stuck-loop guard depends on it): real reps write "5:00 today", "set you up for 1:00".
 const REP_NAMED_TIME_RE = /\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|weekdays?)\b|(?<!good )\b(mornings?|afternoons?|evenings?)\b|\b(?:at|around|by) (?:\d{1,2}(?::\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)\b|\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock)/i;
 const SUBORDINATE_START_RE = /^(if|when|since|because|as long as|so long as|unless|though|although|assuming|once)\b/i;
-const BARE_ACCEPT_RE = /^(that'?d|that would|that'?s|it'?s|it would|that will|that'?ll)\s+(be\s+)?(fine|good|great|okay|ok|perfect)[.!]?$/i;
-const HO_PAST_RE = /\b(last|ago|yesterday|this past|was|were|had|did|came|used to)\b/i;
+const BARE_ACCEPT_RE = /^(?:yeah,?\s*|sure,?\s*|well,?\s*)?(?:that'?d|that would|that'?s|that|it'?d|it'?s|it would|that could|that should|that will|that'?ll|it could|it should)\s+(?:really\s+|probably\s+)?(?:be\s+)?(?:work|works|fine|good|great|okay|ok|perfect|better|easiest|best)\b[^.?!]*[.!?]?$/i;
+const HO_PAST_RE = /\b(last|ago|yesterday|this past|was|had|used to)\b/i;
 const VAGUE_AVAIL_Q_RE = /\b(usually (?:around|home|free|in)|normally (?:around|home|free)|good time|best time|better time|when (?:are|is|would|do|does|will|works?) (?:you|it|that|a good|be)|when would (?:be|work)|what time (?:works|is good|is best|would|are you|do you|is better)|what day (?:works|is good|is best|would|is better)|when works|whenever works|what works|available|get lucky|around this time)\b/i;
 const ORPHAN_THEN_RE = /\b(then|by then|around then|that time|after that)\b/i;
 // A clause that only points back at the time just removed ("so that's when we're both around") -- meaningless once it's gone.
 const ORPHAN_REF_RE = /^(?:so\s+|and\s+)?(?:that'?s|that is|which is|this is|it'?s) (?:when|the (?:best )?time|a good time|our best time|usually when)\b|\b(?:around|by|at|come (?:by|back|over)|stop by|swing by) then\b|\b(?:at |around )?that time\b/i;
-const VISIT_VERB_RE = /\b((?:come|stop|swing|drop) (?:by|over|out)|works?|be (?:here|home|there))\b/i;
+const VISIT_VERB_RE = /\b((?:come|came|stop|swing|drop) (?:by|over|out|back)|works?|be (?:here|home|there)|set (?:something|it|a time|that|one) up|schedule)\b/i;
 function isAvailabilityText(t) { return HO_TIME_RE.test(t) && HO_AVAIL_RE.test(t) && !HO_PAST_RE.test(t); }
 function shouldStripVolunteeredTime(objectionKey, transcript) {
   const repLines = (transcript || []).filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string').map((m) => m.text);
@@ -1249,6 +1255,7 @@ function stripVolunteeredTime(line) {
     const sen = raw.trim();
     if (!sen) continue;
     if (removedPrev && (ORPHAN_REF_RE.test(sen) || (ORPHAN_THEN_RE.test(sen) && VISIT_VERB_RE.test(sen)))) { stripped = true; continue; }
+    if (removedPrev && BARE_ACCEPT_RE.test(sen)) { stripped = true; continue; }
     removedPrev = false;
     if (!isAvailabilityText(sen)) { kept.push(sen); continue; }
     stripped = true;
