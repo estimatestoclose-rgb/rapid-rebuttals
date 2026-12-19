@@ -726,7 +726,11 @@ function buildReplyPromptServer(state) {
     const latestRepFocus = __lastRep
       ? '\n\nThe rep\'s latest line, the one your reply must answer directly, was: "' + __lastRep.replace(/"/g, "'") + '"'
         + '\nBefore you write your reply, check it against that exact line. (1) If it offers specific days or times, react to THOSE exact options: accept one, or turn them down and say plainly what is actually holding you back -- your real concern from this conversation, not a new condition you are adding now. Never ask what day or time they had in mind, and never skip past the offer as if it wasn\'t made. (2) If it answers a question you asked earlier, treat that question as answered: acknowledge the answer and move on instead of asking it again in other words. (3) If it asks you a direct question, answer it. (4) Do not switch to a different objection or concern you have never raised before just to keep holding out; stay with your real one.'
-        + ((key !== 'spouse_not_home' && key !== 'leave_your_card') ? ' That includes suddenly needing a spouse or anyone else to be there or to approve it, unless the rep brought that up first.' : '')
+        + ((key !== 'spouse_not_home' && key !== 'leave_your_card')
+          ? (spouseCurveballRound(key, __msgs)
+            ? ' One exception for this conversation: it is realistic for you to want your ' + spouseWord + ' there for the visit. When the rep offers specific times, raise that once, in your own words, as your one added condition; then if the rep pencils it in with an easy way to move it, or offers a time when you are both home, accept it plainly.'
+            : ' That includes suddenly needing a spouse or anyone else to be there or to approve it, unless the rep brought that up first.')
+          : '')
         + (__prevHo && __msgs.length > 1 ? ' (5) Your own previous line was: "' + __prevHo.text.replace(/"/g, "'") + '" -- do not repeat it or its sentences word for word; if you already agreed to something, a short confirmation is fine.' : '')
       : '';
     const __basePrompt = sc.persona
@@ -1100,19 +1104,99 @@ const LOOP_BREAKER_REQUIREMENTS = {
 // filler opener was blocking real stuck lines from being caught.
 function maybeBreakStuckLoop(objectionKey, newLine, newStatus, transcript) {
   const requirements = LOOP_BREAKER_REQUIREMENTS[objectionKey];
-  if (!requirements || newStatus !== 'HOLDING') return newStatus;
-  if (EXIT_SIGNAL_RE.test(newLine)) return newStatus;
+  if (!requirements || newStatus !== 'HOLDING') return { status: newStatus, line: newLine };
+  if (EXIT_SIGNAL_RE.test(newLine)) return { status: newStatus, line: newLine };
   const homeownerLines = transcript.filter((m) => m && m.speaker === 'homeowner' && typeof m.text === 'string');
-  if (homeownerLines.length < 2) return newStatus; // need at least 2 prior homeowner lines to call this a loop
+  if (homeownerLines.length < 2) return { status: newStatus, line: newLine }; // need at least 2 prior homeowner lines to call this a loop
   const lastHomeownerLine = homeownerLines[homeownerLines.length - 1].text;
   const similarity = jaccardSimilarity(newLine, lastHomeownerLine);
-  if (similarity < STUCK_LOOP_SIMILARITY_THRESHOLD) return newStatus; // not a repeat -- leave status as the model gave it
+  if (similarity < STUCK_LOOP_SIMILARITY_THRESHOLD) return { status: newStatus, line: newLine }; // not a repeat -- leave status as the model gave it
   const repText = transcript.filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string').map((m) => m.text).join(' \n ');
   if (requirements.every((re) => re.test(repText))) {
-    console.log('[reply] ' + objectionKey + ' stuck-loop guard fired: jaccard=' + similarity.toFixed(2) + ', forcing HOLDING -> SOFTENING');
-    return 'SOFTENING';
+    // Martin, 2026-12-19 (after QA Run 1 found the app counts SOFTENING as a win): keep the guard, but
+    // "she should accept if you win and not push back" -- so when it fires, her line becomes a plain
+    // acceptance of the time the rep actually offered (most recent rep line that names one), and the
+    // status is RESOLVED to match. If no concrete day/time can be pulled from the rep's lines, the guard
+    // does not fire at all, rather than award a win she never actually agreed to.
+    const t = extractOfferedTime(transcript);
+    if (!t) return { status: newStatus, line: newLine };
+    console.log('[reply] ' + objectionKey + ' stuck-loop guard fired: jaccard=' + similarity.toFixed(2) + ', accepting "' + t + '" -> RESOLVED');
+    return { status: 'RESOLVED', line: acceptanceLine(t) };
   }
-  return newStatus;
+  return { status: newStatus, line: newLine };
+}
+
+// The day/time the rep most recently offered ("Thursday at 6", "tomorrow evening", "Saturday morning").
+// Takes the first option in that line (a rep offering "X or Y" gets X). Requires a real day word.
+const OFFERED_TIME_RE = /\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b(?:\s+(?:morning|afternoon|evening|night))?(?:\s+(?:at|around)\s+(?:\d{1,2}(?::\d{2})?(?:\s*(?:am|pm|a\.m\.|p\.m\.))?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon))?/i;
+function extractOfferedTime(transcript) {
+  const reps = (transcript || []).filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string');
+  for (let i = reps.length - 1; i >= 0; i--) {
+    const m = OFFERED_TIME_RE.exec(reps[i].text);
+    if (m) return m[0].trim().toLowerCase().replace(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/, (w) => w[0].toUpperCase() + w.slice(1));
+  }
+  return null;
+}
+// Plain acceptances. Deliberately free of anything the client's own checks read as a hedge or
+// non-commitment ("I guess," "could work," "maybe," "before I commit," "I'll call you") so the app
+// scores it the way it reads: a booked visit. Several variants so it doesn't sound canned.
+const ACCEPT_TEMPLATES = [
+  (t) => t + ' works for me. Keep it to a quick look and we\'re good.',
+  (t) => 'Alright, ' + t + ' it is. I\'ll be here.',
+  (t) => t + ' is fine, I\'ll be home. Just a look, nothing gets decided that day.',
+  (t) => 'Let\'s do ' + t + '. I\'ll see you then.',
+  (t) => 'Fine, ' + t + ' works. I\'ll be around.',
+];
+function acceptanceLine(t) {
+  const out = ACCEPT_TEMPLATES[Math.floor(Math.random() * ACCEPT_TEMPLATES.length)](t);
+  return out.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
+// Martin, 2026-12-19: on objections that aren't about a spouse, a spouse/decision-maker condition should
+// come up in roughly 1 round out of 4 -- a fair curveball (his winning-sequence doc's answer is the pencil-in
+// close), not the near-every-round pattern that quoted prompt examples had produced. Decided per round,
+// deterministically, from the objection key + the rep's first line (both fixed for the whole round), so
+// every turn of the same round gets the same answer with no extra state or calls.
+const SPOUSE_EXEMPT_KEYS = ['spouse_not_home', 'leave_your_card'];
+function spouseCurveballRound(objectionKey, transcript) {
+  if (SPOUSE_EXEMPT_KEYS.includes(objectionKey)) return false;
+  const firstRep = (transcript || []).find((m) => m && m.speaker === 'rep' && typeof m.text === 'string');
+  if (!firstRep) return false;
+  const key = objectionKey + '|' + firstRep.text.trim().toLowerCase();
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = (((h * 33) >>> 0) ^ key.charCodeAt(i)) >>> 0;
+  return h % 4 === 0;
+}
+
+// In rounds that did NOT roll the spouse curveball, cut a spouse/decision-maker condition she adds anyway
+// (prompt wording alone left it in ~1 of 6 replies). Cuts just the attached clause when it can
+// ("Monday at 6 is fine, but I'll need to check with my husband first..." -> "Monday at 6 is fine."),
+// otherwise the whole sentence, plus an orphaned "Would that be a problem?" right after it. Never empties
+// the line; a benign mention with no condition attached is left alone.
+const SPOUSE_WORD_RE = /\b(husband|wife|spouse|partner)\b/i;
+const SPOUSE_COND_RE = /\b(need|needs|want|wants|has to|have to|check with|run it by|approve|be there|be home|be here|in on it|sit in|his call|her call|handles|decides?|decision|as long as|assuming|until)\b/i;
+function stripInventedSpouseCondition(line) {
+  if (!SPOUSE_WORD_RE.test(line)) return line;
+  const sentences = line.match(/[^.?!]+[.?!]*/g) || [line];
+  const kept = [];
+  let removedPrev = false;
+  for (const sen of sentences) {
+    if (SPOUSE_WORD_RE.test(sen) && SPOUSE_COND_RE.test(sen)) {
+      const cut = sen.replace(/,?\s+(?:but|though|as long as|so long as|assuming|only if|if|since)\b[\s\S]*$/i, '');
+      if (cut !== sen && !SPOUSE_WORD_RE.test(cut) && cut.trim().split(/\s+/).length >= 2) {
+        kept.push(cut.replace(/[,;:\s]+$/, '') + '.');
+      }
+      removedPrev = true;
+      continue;
+    }
+    if (removedPrev && /^\s*(would|will|is|does|could) that (be a problem|be okay|be alright|work)\?\s*$/i.test(sen)) { removedPrev = false; continue; }
+    removedPrev = false;
+    kept.push(sen.trim());
+  }
+  const out = kept.join(' ').replace(/\s{2,}/g, ' ').trim();
+  if (out.length < 3 || out === line) return line;
+  console.log('[reply] stripped an invented spouse condition (non-curveball round)');
+  return out.replace(/^[a-z]/, (c) => c.toUpperCase());
 }
 
 // Parses the model's required three-line format, applies fixes 1-4 to LINE (and fix 4 to STATUS),
@@ -1146,7 +1230,7 @@ function postProcessReply(rawText, state) {
       console.log('[reply] stripped leaked reasoning before an inner LINE: marker');
     }
     let status = statusMatch[1].toUpperCase();
-    const mood = moodMatch[1];
+    let mood = moodMatch[1];
 
     const transcript = Array.isArray(state.transcript) ? state.transcript : [];
     const priorHomeowner = transcript.filter((m) => m && m.speaker === 'homeowner' && typeof m.text === 'string');
@@ -1179,7 +1263,16 @@ function postProcessReply(rawText, state) {
       line = groundTradeCategoryWords(line, repTextLower, groundedFactsLower);
     }
 
-    status = maybeBreakStuckLoop(state.objectionKey, line, status, transcript);
+    // Spouse condition only in the ~1-in-4 rounds that rolled it (see spouseCurveballRound).
+    const repMentionedSpouse = /\b(husband|wife|spouse|partner|both of you|you two)\b/i.test(repTextLower);
+    if (!SPOUSE_EXEMPT_KEYS.includes(state.objectionKey) && !repMentionedSpouse && !spouseCurveballRound(state.objectionKey, transcript)) {
+      line = stripInventedSpouseCondition(line);
+    }
+
+    const lb = maybeBreakStuckLoop(state.objectionKey, line, status, transcript);
+    if (lb.status === 'RESOLVED' && status !== 'RESOLVED') mood = String(Math.min(Number(mood) || 2, 2));
+    status = lb.status;
+    line = lb.line;
 
     return 'LINE: ' + line + '\nSTATUS: ' + status + '\nMOOD: ' + mood;
   } catch (err) {
