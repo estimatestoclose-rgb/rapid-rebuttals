@@ -1658,10 +1658,10 @@ const OBJECTIONS = {
     if(tts && autoSpeak){
       const voice = (OBJECTIONS[key] && OBJECTIONS[key].voice) || HOMEOWNER_VOICE;
       speakingKey = key;
-      if(current === key && screen === 'drill') renderLog();
+      if(current === key && screen === 'drill') refreshTalking();
       tts.speak(text, {voice, diag}).catch(()=>{}).then(()=>{
         if(speakingKey === key) speakingKey = null;
-        if(current === key && screen === 'drill') renderLog();
+        if(current === key && screen === 'drill') refreshTalking();
         maybeAutoStartMic(key);
         if(opts.onDone) opts.onDone();
       });
@@ -2183,6 +2183,14 @@ const OBJECTIONS = {
     // below it (.log-messages) still gets cleared and rebuilt each time as before -- that part is
     // cheap (plain text bubbles, no heavy images or running animations), so it's not worth the extra
     // complexity of diffing it too right now.
+    // 2026-12-19, Martin (Android): "when scrolling up and down... it self corrects down or up, which is annoying when
+    // you're looking at the middle." Measured: with the reader parked mid-conversation, her reply landing dragged the
+    // page 423px -> 916px to the bottom on its own, and every talking start/stop re-ran this whole render plus that
+    // scroll. Now it behaves like a chat app: auto-scroll only when a NEW message appeared AND the reader was already
+    // near the bottom (or it's their own line / a fresh round). Talking start/stop no longer calls renderLog at all
+    // (see refreshTalking).
+    const __docEl = document.documentElement;
+    const __wasNearBottom = (window.innerHeight + window.scrollY) >= (__docEl.scrollHeight - 160);
     let sticky = logEl.querySelector('.sticky-avatar');
     // Added 2026-12-17 per Martin: once the round's been graded (gradedOnce, see above -- grading is
     // now final, one per round), the homeowner's part is over, so her avatar should go away instead of
@@ -2255,7 +2263,19 @@ const OBJECTIONS = {
       messagesWrap.appendChild(bubbleRow(m.speaker, m.text, {time:m.time, coach:m.coach, gradeColor:m.gradeColor, gradeLetter:m.gradeLetter, win:m.win, loss:m.loss, hint:m.hint, grace:m.grace, mood:m.mood, talking}));
     });
     logEl.scrollTop = logEl.scrollHeight;
-    main_scroll();
+    const __isNewRound = renderLogState.key !== current || renderLogState.round !== roundLogId[current];
+    const __added = __isNewRound || msgs.length !== renderLogState.count;
+    const __last = msgs[msgs.length - 1];
+    const __repJustSent = __added && __last && __last.speaker === 'rep';
+    renderLogState = { key: current, round: roundLogId[current], count: msgs.length };
+    if(__isNewRound || (__added && (__wasNearBottom || __repJustSent))) main_scroll();
+  }
+  let renderLogState = { key: null, round: null, count: 0 };
+  // Talking start/stop only changes the avatar's mouth -- toggle that class in place instead of rebuilding the log
+  // and scrolling (which yanked readers back to the bottom every time she started or finished a line).
+  function refreshTalking(){
+    const a = logEl.querySelector('.sticky-avatar .avatar.photo');
+    if(a){ a.classList.toggle('talking', speakingKey === current); } else { renderLog(); }
   }
   function main_scroll(){
     // The page now scrolls natively (main no longer has its own overflow),
