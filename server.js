@@ -1355,6 +1355,12 @@ function postProcessReply(rawText, state) {
       line = line.slice(innerMarker).replace(/^LINE:\s*/i, '').trim();
       console.log('[reply] stripped leaked reasoning before an inner LINE: marker');
     }
+    // A spoken line never has a paragraph break. Live 2026-12-19: "...Rock River, well...\n\nWait, I already asked that.
+    // Let me be direct: you've named your company..." -- everything after the break was the model talking to itself.
+    if (/\n\s*\n/.test(line)) {
+      const firstPara = line.split(/\n\s*\n/)[0].trim();
+      if (firstPara.split(/\s+/).length >= 2) { line = firstPara; console.log('[reply] stripped self-talk after a paragraph break'); }
+    }
     let status = statusMatch[1].toUpperCase();
     let mood = moodMatch[1];
 
