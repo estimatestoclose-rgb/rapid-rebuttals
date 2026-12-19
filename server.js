@@ -716,13 +716,16 @@ function buildReplyPromptServer(state) {
     // so it's the easiest thing in the prompt for a no-thinking model to lose. This restates it as the
     // last thing before the output format, with a short check against it. Zero latency (same single
     // call, ~150 more tokens on a ~23k-token prompt). Uses only THIS conversation's own text -- no
+    // (2026-12-19, later the same sweep: the first wording offered "say what would have to be true first"
+    // as a third option, and invented spouse/decision-maker conditions went UP -- 1 in 27 replies before,
+    // 9 in 73 after. Reworded to point her at her real, already-stated concern instead.)
     // invented example details (see the example-hygiene rule in the QA SOP).
     const __msgs = transcripts[key];
     const __lastRep = (__msgs.length && __msgs[__msgs.length - 1].speaker === 'rep') ? __msgs[__msgs.length - 1].text : '';
     const __prevHo = __msgs.slice().reverse().find(m => m.speaker === 'homeowner');
     const latestRepFocus = __lastRep
       ? '\n\nThe rep\'s latest line, the one your reply must answer directly, was: "' + __lastRep.replace(/"/g, "'") + '"'
-        + '\nBefore you write your reply, check it against that exact line. (1) If it offers specific days or times, react to THOSE exact options: accept one, turn them down and say why, or say what would have to be true first. Never ask what day or time they had in mind, and never skip past the offer as if it wasn\'t made. (2) If it answers a question you asked earlier, treat that question as answered: acknowledge the answer and move on instead of asking it again in other words. (3) If it asks you a direct question, answer it. (4) Do not switch to a different objection or concern you have never raised before just to keep holding out; stay with your real one.'
+        + '\nBefore you write your reply, check it against that exact line. (1) If it offers specific days or times, react to THOSE exact options: accept one, or turn them down and say plainly what is actually holding you back -- your real concern from this conversation, not a new condition you are adding now. Never ask what day or time they had in mind, and never skip past the offer as if it wasn\'t made. (2) If it answers a question you asked earlier, treat that question as answered: acknowledge the answer and move on instead of asking it again in other words. (3) If it asks you a direct question, answer it. (4) Do not switch to a different objection or concern you have never raised before just to keep holding out; stay with your real one.'
         + ((key !== 'spouse_not_home' && key !== 'leave_your_card') ? ' That includes suddenly needing a spouse or anyone else to be there or to approve it, unless the rep brought that up first.' : '')
         + (__prevHo && __msgs.length > 1 ? ' (5) Your own previous line was: "' + __prevHo.text.replace(/"/g, "'") + '" -- do not repeat it or its sentences word for word; if you already agreed to something, a short confirmation is fine.' : '')
       : '';
