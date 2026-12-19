@@ -1223,6 +1223,8 @@ const BARE_ACCEPT_RE = /^(that'?d|that would|that'?s|it'?s|it would|that will|th
 const HO_PAST_RE = /\b(last|ago|yesterday|this past|was|were|had|did|came|used to)\b/i;
 const VAGUE_AVAIL_Q_RE = /\b(usually (?:around|home|free|in)|normally (?:around|home|free)|good time|best time|better time|when (?:are|is|would|do|does|will|works?) (?:you|it|that|a good|be)|when would (?:be|work)|what time (?:works|is good|is best|would|are you|do you|is better)|what day (?:works|is good|is best|would|is better)|when works|whenever works|what works|available|get lucky|around this time)\b/i;
 const ORPHAN_THEN_RE = /\b(then|by then|around then|that time|after that)\b/i;
+// A clause that only points back at the time just removed ("so that's when we're both around") -- meaningless once it's gone.
+const ORPHAN_REF_RE = /^(?:so\s+|and\s+)?(?:that'?s|that is|which is|this is|it'?s) (?:when|the (?:best )?time|a good time|our best time|usually when)\b|\b(?:around|by|at|come (?:by|back|over)|stop by|swing by) then\b|\b(?:at |around )?that time\b/i;
 const VISIT_VERB_RE = /\b((?:come|stop|swing|drop) (?:by|over|out)|works?|be (?:here|home|there))\b/i;
 function isAvailabilityText(t) { return HO_TIME_RE.test(t) && HO_AVAIL_RE.test(t) && !HO_PAST_RE.test(t); }
 function shouldStripVolunteeredTime(objectionKey, transcript) {
@@ -1246,19 +1248,19 @@ function stripVolunteeredTime(line) {
   for (const raw of sentences) {
     const sen = raw.trim();
     if (!sen) continue;
-    if (removedPrev && ORPHAN_THEN_RE.test(sen) && VISIT_VERB_RE.test(sen)) { stripped = true; continue; }
+    if (removedPrev && (ORPHAN_REF_RE.test(sen) || (ORPHAN_THEN_RE.test(sen) && VISIT_VERB_RE.test(sen)))) { stripped = true; continue; }
     removedPrev = false;
     if (!isAvailabilityText(sen)) { kept.push(sen); continue; }
     stripped = true;
     removedPrev = true;
     const clauses = sen.split(/,\s*(?:but|so|and)\s+|,\s*|\s+(?:but|so)\s+|;\s*|\s+--?\s+|\s*\u2014\s*/i);
     const good = clauses.map((c) => c.trim()).filter((c) => c.split(/\s+/).length >= 3 && !isAvailabilityText(c)
-      && !SUBORDINATE_START_RE.test(c) && !(ORPHAN_THEN_RE.test(c) && VISIT_VERB_RE.test(c)) && !BARE_ACCEPT_RE.test(c));
+      && !SUBORDINATE_START_RE.test(c) && !ORPHAN_REF_RE.test(c) && !(ORPHAN_THEN_RE.test(c) && VISIT_VERB_RE.test(c)) && !BARE_ACCEPT_RE.test(c));
     if (good.length && good.length < clauses.length) {
       const joined = good.join(', ').replace(/[,;:\s\u2014-]+$/, '').trim();
       if (joined.split(/\s+/).length >= 2) {
         const end = /[?]$/.test(sen) && /\?$/.test(good[good.length - 1].trim()) ? '' : (/[.?!]$/.test(joined) ? '' : '.');
-        kept.push(joined + end);
+        kept.push(joined.replace(/^[a-z]/, (c) => c.toUpperCase()) + end);
       }
     }
   }
