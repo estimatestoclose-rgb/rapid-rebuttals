@@ -1477,6 +1477,7 @@ const OBJECTIONS = {
   let startedAt = {}; // key -> ms timestamp of scenario start, for mock elapsed time
   let scenarioStatus = {}; // key -> 'holding' | 'softening' | 'resolved'
   let moodScore = {}; // key -> 1 (happy) .. 5 (angry), purely visual, tracked turn by turn alongside status
+  let speakToken = 0;
   let speakingKey = null; // objection key whose latest homeowner line is currently playing via TTS -- drives the talking mouth animation
   let repTurnCount = {}; // key -> number of rep messages sent this round
   let ended = {}; // key -> true once the round has concluded (resolved, or hit the turn cap)
@@ -1658,9 +1659,11 @@ const OBJECTIONS = {
     if(tts && autoSpeak){
       const voice = (OBJECTIONS[key] && OBJECTIONS[key].voice) || HOMEOWNER_VOICE;
       speakingKey = key;
+      const myToken = ++speakToken; // only the most recent line may switch the mouth off (two lines back to back
+      // used to let the first one's completion clear the second one's talking state)
       if(current === key && screen === 'drill') refreshTalking();
       tts.speak(text, {voice, diag}).catch(()=>{}).then(()=>{
-        if(speakingKey === key) speakingKey = null;
+        if(speakingKey === key && speakToken === myToken) speakingKey = null;
         if(current === key && screen === 'drill') refreshTalking();
         maybeAutoStartMic(key);
         if(opts.onDone) opts.onDone();
