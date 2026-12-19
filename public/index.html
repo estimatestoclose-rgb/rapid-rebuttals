@@ -1063,6 +1063,15 @@ const OBJECTIONS = {
   // the prompt already says so in the strongest terms, and the model still let it slide -- so this one
   // is also enforced in code rather than left to the model to apply correctly every time.
   const PRICE_QUOTE_RE = /\$\s?\d[\d,]*(\.\d+)?\s*k?\b|\b\d[\d,]*\s*(dollars|bucks|grand)\b|\b\d+\s*(to|-)\s*\d+\s*(thousand|grand|k)\b|\b\d[\d,]*\s*thousand\b/i;
+  // Added 2026-12-19 (QA sweep): the regex above only knows digits, so a price said in words --
+  // "it'll run you around eight to twelve grand", "about ten thousand dollars", "fifteen grand" --
+  // sailed past it, and the model (thinking off) let it slide 3 of 3 times in a live test, once even
+  // inviting the rep over afterward. Speech-to-text often spells numbers out, so this is a real path.
+  // Same flat rule as above (any price-shaped mention from the rep is an instant loss), extended to
+  // number words. The lookahead only skips obvious non-money quantities ("two thousand square feet",
+  // "a couple thousand homes") -- it is NOT a budget-question carve-out (see Martin's note below).
+  const PRICE_NUMWORD = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a hundred|hundred|a couple|couple|a few|few)(?:[\\s-](?:one|two|three|four|five|six|seven|eight|nine|hundred))?";
+  const PRICE_WORDS_RE = new RegExp("\\b" + PRICE_NUMWORD + "\\s+(?:thousand|grand|bucks|dollars)\\b(?!\\s*(?:square|sq\\b|feet|foot|ft\\b|homes|houses|roofs|jobs|projects|installs|customers|people|homeowners|families|miles|reviews|windows))", "i");
   // Found live 2026-12-16 (Martin, creative adversarial testing pass), then reverted same day on
   // Martin's correction: this regex flags any price-shaped token anywhere in the rep's line, with no
   // way to tell "the rep naming his own quote" apart from "the rep asking the homeowner about HER OWN
@@ -2729,7 +2738,7 @@ const OBJECTIONS = {
       return;
     }
 
-    if(PRICE_QUOTE_RE.test(text) && !PHONE_NUMBER_RE.test(text)){
+    if((PRICE_QUOTE_RE.test(text) || PRICE_WORDS_RE.test(text)) && !PHONE_NUMBER_RE.test(text)){
       // Rep named an actual dollar figure or range as their own quote -- the single clearest hard rule
       // in the whole prompt, and the model still let it ride. Guarantee the loss in code: no price gets
       // quoted cold at the door, ever.
