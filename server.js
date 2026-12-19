@@ -830,7 +830,11 @@ function stripHuhFiller(line) {
   // was actually removed, and requires a 2+ letter word before the period so "5 p.m. tomorrow"
   // (single-letter abbreviation) is never touched.
   if (out !== line) {
-    out = out.replace(/(\b\w{2,}[.?!]\s+)([a-z])/g, (m, p, c) => p + c.toUpperCase());
+    // "?." / "!." left behind when a "Huh." between them is removed -> just "?" / "!".
+    out = out.replace(/([?!])\.+/g, '$1');
+    // Allows a closing apostrophe/quote/paren right before the punctuation -- found live, "the
+    // Garcias'? okay, ..." wasn't capitalized because the apostrophe broke the earlier pattern.
+    out = out.replace(/(\b\w{2,}['"\u2019)\]]?[.?!]+\s+)([a-z])/g, (m, p, c) => p + c.toUpperCase());
   }
   return out;
 }
@@ -874,6 +878,31 @@ function stripOkayOpener(line, prevHomeownerLine) {
   }
   if (out === line) return line;
   return out.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
+// Fix 2b: repeated lead-in. Found live 2026-12-19 on not_interested: 9 of 9 replies across three
+// rounds opened by echoing the rep's hook back as a question ("Two doors down at the Garcias'?")
+// -- the same opening fragment every single turn, a tic one level up from a single filler word. If
+// her new line's first sentence/fragment is a near-copy of her previous line's first fragment AND
+// there's real content after it, drop the repeated lead-in and keep the rest. Never empties a
+// line -- a reply that is only the repeated fragment is left as-is.
+function firstFragment(line) {
+  const m = /^(.{3,120}?[?.!\u2014]+)\s+(\S[\s\S]*)$/.exec(String(line || '').trim());
+  return m ? { head: m[1], rest: m[2] } : null;
+}
+function stripRepeatedLeadIn(line, prevHomeownerLine) {
+  if (!prevHomeownerLine) return line;
+  const cur = firstFragment(line);
+  const prev = firstFragment(prevHomeownerLine);
+  if (!cur || !prev) return line;
+  const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const a = norm(cur.head);
+  const b = norm(prev.head);
+  if (!a || a.split(' ').length < 2) return line; // a one-word "Hm." isn't this pattern -- the opener rule handles those
+  if (a === b || jaccardSimilarity(cur.head, prev.head) >= 0.6) {
+    return cur.rest.replace(/^[a-z]/, (c) => c.toUpperCase());
+  }
+  return line;
 }
 
 // Fix 3: homeowner-fabrication guard, mechanical version. The existing "don't invent a specific
@@ -1007,12 +1036,31 @@ function maybeBreakStuckLoop(objectionKey, newLine, newStatus, transcript) {
 // completely unchanged rather than risk corrupting a reply the parsing didn't actually understand.
 function postProcessReply(rawText, state) {
   try {
-    const lineMatch = /LINE:\s*([\s\S]*?)\n\s*STATUS:/i.exec(rawText);
-    const statusMatch = /STATUS:\s*(HOLDING|SOFTENING|RESOLVED|CLOSED)/i.exec(rawText);
-    const moodMatch = /MOOD:\s*(\d)/i.exec(rawText);
+    // Parse from the LAST "LINE:" block if the model emitted more than one (a leaked self-correction
+    // can include a whole first attempt, STATUS/MOOD and all, before the real final answer). Falls
+    // back to the whole text if the last block doesn't parse on its own.
+    const lastLineIdx = rawText.search(/LINE:(?![\s\S]*LINE:)/i);
+    const parseFrom = (src) => ({
+      lineMatch: /LINE:\s*([\s\S]*?)\n\s*STATUS:/i.exec(src),
+      statusMatch: /STATUS:\s*(HOLDING|SOFTENING|RESOLVED|CLOSED)/i.exec(src),
+      moodMatch: /MOOD:\s*(\d)/i.exec(src),
+    });
+    let parsedParts = lastLineIdx > 0 ? parseFrom(rawText.slice(lastLineIdx)) : null;
+    if (!parsedParts || !parsedParts.lineMatch || !parsedParts.statusMatch || !parsedParts.moodMatch) parsedParts = parseFrom(rawText);
+    const { lineMatch, statusMatch, moodMatch } = parsedParts;
     if (!lineMatch || !statusMatch || !moodMatch) return rawText; // unexpected shape -- don't touch it
 
     let line = lineMatch[1].trim();
+    // Found live 2026-12-19: with thinking off, the model occasionally "corrects itself out loud"
+    // inside LINE -- e.g. "...if that's when you can come by. Wait, I need to fix that. I shouldn't
+    // originate a day... LINE: Tuesday afternoon could work for me." Everything before the last
+    // inner "LINE:" is leaked reasoning the player must never see; the text after it is the model's
+    // own corrected final answer.
+    const innerMarker = line.search(/LINE:\s*(?![\s\S]*LINE:)/i);
+    if (innerMarker !== -1) {
+      line = line.slice(innerMarker).replace(/^LINE:\s*/i, '').trim();
+      console.log('[reply] stripped leaked reasoning before an inner LINE: marker');
+    }
     let status = statusMatch[1].toUpperCase();
     const mood = moodMatch[1];
 
@@ -1022,6 +1070,9 @@ function postProcessReply(rawText, state) {
 
     line = stripHuhFiller(line);
     line = stripTrailingThough(line);
+    // Lead-in strip runs BEFORE the opener strip: removing a repeated lead-in can expose a new leading
+    // "Okay," that the opener rule then needs to catch (caught in local testing before ship).
+    line = stripRepeatedLeadIn(line, prevHomeownerLine);
     line = stripOkayOpener(line, prevHomeownerLine);
 
     const repTextLower = transcript.filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string')
