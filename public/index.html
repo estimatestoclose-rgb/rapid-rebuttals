@@ -266,7 +266,7 @@
 
   header{background:linear-gradient(135deg, var(--hero-1), var(--hero-2));border-bottom:none;position:relative;overflow:hidden}
   header.drill-mode{background:var(--surface);border-bottom:1px solid var(--border)}
-  .hero-deco{position:absolute;inset:0;width:100%;height:100%;opacity:0.5;pointer-events:none}
+  .hero-deco{position:absolute;inset:0;width:100%;height:100%;opacity:0.8;pointer-events:none}
   header.drill-mode .hero-deco{display:none}
   .header-inner{position:relative;z-index:1}
   /* padding-bottom trimmed 8px -> 4px, 2026-12-18 per Martin: once .hero-right-col above sits flush
@@ -279,6 +279,27 @@
   .hero-title{margin:0;font-size:1.5rem;line-height:1.25;color:#ffffff;text-transform:uppercase}
   .hero-title .accent{color:var(--hero-accent)}
   .hero-tagline{margin-top:14px;font-size:0.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--hero-fg-muted);font-weight:600}
+  /* 2026-12-19, per Martin: the home-screen star counter moved out of its own row under the banner (which made
+     the blue tall on phones) and into the banner itself -- on phones it sits at the right end of the tagline
+     line, a bit smaller; on desktop it sits centered at the top of the banner. The drill-title-row copy of the
+     pill (#liveScore) is still what shows during a practice round. */
+  .hero-tagline-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px}
+  .hero-tagline-row .hero-tagline{margin-top:0;flex:1 1 auto;min-width:0}
+  .hero-score{flex:0 0 auto;font-size:0.76rem;padding:2px 10px}
+  header:not(.drill-mode) .drill-title-row{display:none}
+  @media (min-width:700px){
+    .hero-score{position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:0.88rem;padding:4px 14px;z-index:2}
+  }
+  @media (max-width:520px){
+    header .hero-tagline-row{margin-top:10px}
+    header .hero-tagline{font-size:0.66rem;letter-spacing:.07em}
+    header .hero-banner{row-gap:6px;padding-bottom:10px}
+    header .hero-right-col{flex-direction:row;align-items:center;gap:18px}
+  }
+  @media (max-width:380px){
+    header .hero-tagline{font-size:0.6rem;letter-spacing:.04em}
+    header .hero-score{font-size:0.7rem;padding:2px 8px}
+  }
   /* Per Martin, 2026-12-17: on the home screen, this block (the blurb + Account + Log out) sat
      right at the bottom of the hero banner, almost touching the live-score pill that renders just
      below the banner in .drill-title-row -- cramped, no breathing room. margin-top:40px was pushing
@@ -315,11 +336,23 @@
         <rect x="700" y="90" width="52" height="28" fill="#ffffff" opacity="0.06"/>
         <polygon points="700,90 726,64 752,90" fill="#ffffff" opacity="0.08"/>
         <rect x="790" y="104" width="40" height="14" fill="#ffffff" opacity="0.05"/>
+        <!-- middle houses (2026-12-19): phones crop to the middle of this art, which had no houses -->
+        <rect x="318" y="98" width="50" height="20" fill="#ffffff" opacity="0.06"/>
+        <polygon points="318,98 343,76 368,98" fill="#ffffff" opacity="0.08"/>
+        <rect x="408" y="104" width="38" height="14" fill="#ffffff" opacity="0.05"/>
+        <polygon points="408,104 427,88 446,104" fill="#ffffff" opacity="0.07"/>
+        <rect x="492" y="94" width="56" height="24" fill="#ffffff" opacity="0.06"/>
+        <polygon points="492,94 520,70 548,94" fill="#ffffff" opacity="0.08"/>
+        <rect x="584" y="102" width="40" height="16" fill="#ffffff" opacity="0.05"/>
+        <polygon points="584,102 604,86 624,102" fill="#ffffff" opacity="0.07"/>
         <circle cx="830" cy="40" r="26" fill="#ffffff" opacity="0.08"/>
       </svg>
       <div class="hero-titles">
         <h1 class="hero-title">The Canvassing<br><span class="accent">Objection Drill</span></h1>
-        <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+        <div class="hero-tagline-row">
+          <div class="hero-tagline">Practice. Be prepared. Win more doors.</div>
+          <div class="live-score hero-score" id="liveScoreHero" aria-label="Points">&#9733; 0</div>
+        </div>
       </div>
       <div class="hero-right-col">
         <div class="hero-blurb">Better Conversations<b>Bigger Opportunities</b></div>
@@ -1514,6 +1547,7 @@ const OBJECTIONS = {
   const homeScreenEl = document.getElementById('homeScreen');
   const statsRowEl = document.getElementById('statsRow');
   const liveScoreEl = document.getElementById('liveScore');
+  const liveScoreHeroEl = document.getElementById('liveScoreHero');
   const objGridEl = document.getElementById('objGrid');
   const backBtn = document.getElementById('backBtn');
   const briefEl = document.getElementById('brief');
@@ -1601,14 +1635,31 @@ const OBJECTIONS = {
     }, MIC_IDLE_TIMEOUT_MS);
   }
 
+  // Per-round speech health, sent with the round log (clientDiag) so the weekly QA scan can check avatar speech on
+  // real devices: a=lines asked to speak, s=actually started, e=errors, f=visual fallbacks, err=first error code,
+  // off=lines shown while the voice toggle was off, none=lines shown with no speech engine at all.
+  const ttsDiagByRound = {};
+  function ttsDiagFor(key){ const id = roundLogId[key] || ('k:' + key); return ttsDiagByRound[id] || (ttsDiagByRound[id] = {}); }
+  function clientDiagFor(key){
+    try{
+      const ua = navigator.userAgent || '';
+      const os = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /Win/.test(ua) ? 'win' : 'other';
+      const pwa = !!((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone);
+      const voices = ('speechSynthesis' in window) ? window.speechSynthesis.getVoices().length : -1;
+      return JSON.stringify({ tts: ttsDiagFor(key), os: os, pwa: pwa, voices: voices, w: window.innerWidth });
+    } catch(e){ return null; }
+  }
+
   function speakLine(key, text, opts){
     opts = opts || {};
     if(!text){ if(opts.onDone) opts.onDone(); return; }
+    const diag = ttsDiagFor(key);
+    if(!tts) diag.none = (diag.none||0) + 1; else if(!autoSpeak) diag.off = (diag.off||0) + 1;
     if(tts && autoSpeak){
       const voice = (OBJECTIONS[key] && OBJECTIONS[key].voice) || HOMEOWNER_VOICE;
       speakingKey = key;
       if(current === key && screen === 'drill') renderLog();
-      tts.speak(text, {voice}).catch(()=>{}).then(()=>{
+      tts.speak(text, {voice, diag}).catch(()=>{}).then(()=>{
         if(speakingKey === key) speakingKey = null;
         if(current === key && screen === 'drill') renderLog();
         maybeAutoStartMic(key);
@@ -1742,6 +1793,7 @@ const OBJECTIONS = {
 
   function updateLiveScore(){
     if(liveScoreEl) liveScoreEl.innerHTML = '&#9733; ' + score;
+    if(liveScoreHeroEl) liveScoreHeroEl.innerHTML = '&#9733; ' + score;
     // #stickyScore isn't cached like liveScoreEl -- renderLog() reuses the same sticky-avatar node
     // across renders now (2026-12-17), but still fully recreates it on a round/persona change, which
     // would make a cached reference go stale. Re-query by id each time instead; harmless no-op when
@@ -2396,7 +2448,8 @@ const OBJECTIONS = {
         outcome: outcome,
         repTurns: repTurnCount[key] || 0,
         transcript: transcriptText(key),
-        appVersion: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : null)
+        appVersion: (typeof APP_VERSION !== 'undefined' ? APP_VERSION : null),
+        clientDiag: clientDiagFor(key)
       }, extra || {});
       fetch('/api/log', {
         method: 'POST',
@@ -4566,10 +4619,35 @@ const OBJECTIONS = {
       return result;
     }
     let currentUtterance = null;
+    let settleCurrent = null; // resolves the line that's playing right now, without a fallback, when a new line or stop() replaces it
     return {
+      // 2026-12-19, Martin (phone): "none of the avatars are talking or moving." The code path was verified working
+      // in a real browser engine at phone size, so the failure is the device's speech engine: an iOS gesture block,
+      // the cancel()-then-speak() race some iOS versions have (the new line gets dropped and reports an instant
+      // error), or a home-screen web app with no working speech. Every one of those came back as an instant
+      // end/error, which switched the mouth animation off within milliseconds -- she looked dead. Now: (1) only
+      // cancel when something is actually playing, and speak a beat after the cancel instead of in the same tick;
+      // (2) if speech never starts, errors, or 'ends' instantly, keep the mouth moving for about as long as the line
+      // would take to say (visual-only fallback) so she never looks frozen; (3) record what happened per round
+      // (opts.diag) so the weekly QA scan can see real-device speech health.
       speak(text, opts){
         return new Promise((resolve)=>{
-          window.speechSynthesis.cancel();
+          const synth = window.speechSynthesis;
+          const diag = (opts && opts.diag) || null;
+          if(settleCurrent){ const prev = settleCurrent; settleCurrent = null; prev(); }
+          let settled = false, started = false, fallbackTimer = null;
+          const t0 = Date.now();
+          const words = String(text || '').trim().split(/\s+/).length;
+          const expectedMs = Math.max(1200, Math.min(9000, Math.round(words / 2.6 * 1000)));
+          let watchdog = null;
+          const done = ()=>{ if(settled) return; settled = true; clearTimeout(watchdog); clearTimeout(fallbackTimer); if(settleCurrent === done) settleCurrent = null; resolve(); };
+          const runFallback = (reason)=>{
+            if(settled || fallbackTimer) return;
+            if(diag){ diag.f = (diag.f||0) + 1; if(!diag.err) diag.err = String(reason).slice(0, 24); }
+            fallbackTimer = setTimeout(done, Math.max(400, expectedMs - (Date.now() - t0)));
+          };
+          settleCurrent = done;
+          if(diag) diag.a = (diag.a||0) + 1;
           const u = new SpeechSynthesisUtterance(text);
           const params = VOICE_PARAMS[(opts && opts.voice)] || {};
           if(params.pitch) u.pitch = params.pitch;
@@ -4591,14 +4669,40 @@ const OBJECTIONS = {
           // guess risks the same failure. hintMatched is left in place (harmless, and useful context if a
           // real fix becomes possible later) but no longer changes pitch/rate.
           currentUtterance = u;
-          u.onend = ()=> resolve();
-          u.onerror = ()=> resolve(); // never hang the game on a TTS failure
-          window.speechSynthesis.speak(u);
+          u.onstart = ()=>{ if(!started){ started = true; if(diag) diag.s = (diag.s||0) + 1; } };
+          u.onend = ()=>{
+            if(fallbackTimer) return; // fallback already owns the timing
+            if(!started && (Date.now() - t0) < Math.min(800, expectedMs * 0.3)){ runFallback('instant_end'); return; }
+            done();
+          };
+          u.onerror = (e)=>{
+            const code = (e && e.error) || 'error';
+            if(code === 'interrupted' || code === 'canceled'){ done(); return; } // we replaced it ourselves
+            if(diag){ diag.e = (diag.e||0) + 1; if(!diag.err) diag.err = String(code).slice(0, 24); }
+            if(started && !fallbackTimer){ done(); return; }
+            runFallback(code); // never hang the game on a TTS failure, and never leave her frozen
+          };
+          watchdog = setTimeout(()=>{ if(!started && !settled) runFallback('no_start'); }, 1500);
+          const go = ()=>{ if(settled) return; try { synth.speak(u); } catch(err){ runFallback('throw'); } };
+          if(synth.speaking || synth.pending){ synth.cancel(); setTimeout(go, 80); } else { go(); }
         });
       },
-      stop(){ window.speechSynthesis.cancel(); }
+      stop(){ if(settleCurrent){ const prev = settleCurrent; settleCurrent = null; prev(); } window.speechSynthesis.cancel(); }
     };
   }
+
+  // iOS (and some Android engines) only allow speech after a page has spoken once inside a real tap. Her first
+  // line starts a moment after the tap that opened the round, which can be outside that window -- so speak one
+  // silent utterance on the very first touch to unlock speech for the session. Harmless everywhere else.
+  (function(){
+    if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
+    const evs = ['touchend','pointerdown','click','keydown'];
+    const unlock = ()=>{
+      evs.forEach(ev=>document.removeEventListener(ev, unlock, true));
+      try{ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); }catch(e){}
+    };
+    evs.forEach(ev=>document.addEventListener(ev, unlock, true));
+  })();
 
   // Diagnostic only, opt-in via ?voices=1 -- lists the exact TTS voices THIS device/browser exposes,
   // written directly onto the page (no devtools/console needed) since that's not practical to reach on
