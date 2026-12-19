@@ -1232,6 +1232,12 @@ const ORPHAN_THEN_RE = /\b(then|by then|around then|that time|after that)\b/i;
 // A clause that only points back at the time just removed ("so that's when we're both around") -- meaningless once it's gone.
 const ORPHAN_REF_RE = /^(?:so\s+|and\s+)?(?:that'?s|that is|which is|this is|it'?s) (?:when|the (?:best )?time|a good time|our best time|usually when)\b|\b(?:around|by|at|come (?:by|back|over)|stop by|swing by) then\b|\b(?:at |around )?that time\b/i;
 const VISIT_VERB_RE = /\b((?:come|came|stop|swing|drop) (?:by|over|out|back)|works?|be (?:here|home|there)|set (?:something|it|a time|that|one) up|schedule)\b/i;
+// A short clause that only accepts something by pointing at it ("I'd be fine with that", "that might actually work for
+// both of us", "let's shoot for that") -- hollow once the thing it pointed at was cut.
+function isHollowAccept(c) {
+  return c.split(/\s+/).length <= 10 && /\b(that|it|then|this)\b/i.test(c)
+    && /\b(work|works|working|fine|good|great|okay|ok|perfect|better|easiest|best|shoot for|go with|do that|sounds?|count me in)\b/i.test(c);
+}
 function isAvailabilityText(t) { return HO_TIME_RE.test(t) && HO_AVAIL_RE.test(t) && !HO_PAST_RE.test(t); }
 function shouldStripVolunteeredTime(objectionKey, transcript) {
   const repLines = (transcript || []).filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string').map((m) => m.text);
@@ -1255,14 +1261,26 @@ function stripVolunteeredTime(line) {
     const sen = raw.trim();
     if (!sen) continue;
     if (removedPrev && (ORPHAN_REF_RE.test(sen) || (ORPHAN_THEN_RE.test(sen) && VISIT_VERB_RE.test(sen)))) { stripped = true; continue; }
-    if (removedPrev && BARE_ACCEPT_RE.test(sen)) { stripped = true; continue; }
+    if (removedPrev && (BARE_ACCEPT_RE.test(sen) || isHollowAccept(sen))) { stripped = true; continue; }
+    if (removedPrev) {
+      const parts = sen.split(/,\s*(?:and|but|so)\s+|,\s*/i).map((c) => c.trim()).filter(Boolean);
+      const keepParts = parts.filter((c) => !isHollowAccept(c) && !ORPHAN_REF_RE.test(c));
+      if (keepParts.length < parts.length) {
+        stripped = true; removedPrev = false;
+        if (keepParts.length && keepParts.join(' ').split(/\s+/).length >= 3) {
+          const j = keepParts.join(', ').replace(/^[a-z]/, (ch) => ch.toUpperCase());
+          kept.push(/[.?!]$/.test(j) ? j : j + '.');
+        }
+        continue;
+      }
+    }
     removedPrev = false;
     if (!isAvailabilityText(sen)) { kept.push(sen); continue; }
     stripped = true;
     removedPrev = true;
     const clauses = sen.split(/,\s*(?:but|so|and)\s+|,\s*|\s+(?:but|so)\s+|;\s*|\s+--?\s+|\s*\u2014\s*/i);
     const good = clauses.map((c) => c.trim()).filter((c) => c.split(/\s+/).length >= 3 && !isAvailabilityText(c)
-      && !SUBORDINATE_START_RE.test(c) && !ORPHAN_REF_RE.test(c) && !(ORPHAN_THEN_RE.test(c) && VISIT_VERB_RE.test(c)) && !BARE_ACCEPT_RE.test(c));
+      && !SUBORDINATE_START_RE.test(c) && !ORPHAN_REF_RE.test(c) && !(ORPHAN_THEN_RE.test(c) && VISIT_VERB_RE.test(c)) && !BARE_ACCEPT_RE.test(c) && !isHollowAccept(c));
     if (good.length && good.length < clauses.length) {
       const joined = good.join(', ').replace(/[,;:\s\u2014-]+$/, '').trim();
       if (joined.split(/\s+/).length >= 2) {
