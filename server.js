@@ -877,6 +877,10 @@ function stripOkayOpener(line, prevHomeownerLine) {
     out = out.replace(FILLER_OPENER_RE, '');
   }
   if (out === line) return line;
+  // Found live 2026-12-19: "Okay -- you're not the first..." lost its "Okay" and shipped as
+  // "-- you're not the first...". Drop any punctuation left dangling at the front.
+  out = out.replace(/^[\s\u2014\u2013\-,;:.]+/, '');
+  if (!out) return line;
   return out.replace(/^[a-z]/, (c) => c.toUpperCase());
 }
 
@@ -904,7 +908,8 @@ function stripRepeatedLeadIn(line, priorHomeownerLines) {
     const prev = firstFragment(p);
     if (!prev) continue;
     if (a === norm(prev.head) || jaccardSimilarity(cur.head, prev.head) >= 0.6) {
-      return cur.rest.replace(/^[a-z]/, (c) => c.toUpperCase());
+      const rest = cur.rest.replace(/^[\s\u2014\u2013\-,;:.]+/, '');
+      return rest ? rest.replace(/^[a-z]/, (c) => c.toUpperCase()) : line;
     }
   }
   return line;
@@ -1343,13 +1348,19 @@ async function handleReply(req, res) {
 
   try {
     let text = await callAnthropic(prompt, maxTokens, '[reply]', { model: modelOverride, thinkingEffort });
+    const rawModelText = text;
     // Only the real per-round reply (built from structured state, not a grade writeup and not one of
     // the small plain-{prompt} classifier calls) goes through postProcessReply -- see the big comment
     // block above it for why this exists and what it does/doesn't touch.
     if (parsed && parsed.state && typeof parsed.state === 'object' && parsed.state.kind !== 'grade') {
       text = postProcessReply(text, parsed.state);
     }
-    sendJson(res, 200, { text });
+    const payload = { text };
+    // QA-only (2026-12-19): with the admin token AND debugRaw:true, also return the model's text from
+    // before postProcessReply, so the QA harness can tell a model problem from a post-processing bug.
+    // Never sent to players (they have no admin token); zero latency cost (already in memory).
+    if (parsed && parsed.debugRaw === true && isAuthorizedAdmin(req)) payload.rawModelText = rawModelText;
+    sendJson(res, 200, payload);
   } catch (err) {
     if (err && err.upstreamStatus) {
       return sendJson(res, 502, { error: 'Upstream API error (status ' + err.upstreamStatus + ')' });
