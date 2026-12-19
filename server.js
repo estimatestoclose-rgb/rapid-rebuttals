@@ -52,6 +52,12 @@ if (pool) {
     )
   `).then(() => {
     console.log('[log] conversation_logs table ready');
+    // Added 2026-12-19: per-round device/speech health from the client (avatar TTS started? errored? visual
+    // fallback used? iOS/Android, home-screen app?) -- read by the weekly QA scan, since automated browsers
+    // can't reproduce real phone speech engines. Additive, IF NOT EXISTS, safe every boot.
+    return pool.query(`ALTER TABLE conversation_logs ADD COLUMN IF NOT EXISTS client_diag text`);
+  }).then(() => {
+    console.log('[log] conversation_logs.client_diag column ready');
   }).catch((err) => {
     console.error('[log] failed to ensure conversation_logs table exists:', err && err.stack ? err.stack : err);
   });
@@ -1994,6 +2000,7 @@ async function handleLog(req, res) {
   const gradeColor = typeof parsed.gradeColor === 'string' ? parsed.gradeColor.slice(0, 20) : null;
   const gradeText = typeof parsed.gradeText === 'string' ? parsed.gradeText.slice(0, 20000) : null;
   const appVersion = typeof parsed.appVersion === 'string' ? parsed.appVersion.slice(0, 50) : null;
+  const clientDiag = typeof parsed.clientDiag === 'string' ? parsed.clientDiag.slice(0, 1000) : null;
 
   // Added 2026-12-16: every round is logged whether or not the rep happens to be logged in (the
   // route itself has never required auth), so this can't assume a session exists -- sessionUser is
@@ -2005,8 +2012,8 @@ async function handleLog(req, res) {
   try {
     await pool.query(
       `INSERT INTO conversation_logs
-        (round_id, device_id, user_id, objection_key, objection_name, voice, outcome, rep_turns, transcript, grade_color, grade_text, app_version, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+        (round_id, device_id, user_id, objection_key, objection_name, voice, outcome, rep_turns, transcript, grade_color, grade_text, app_version, client_diag, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
        ON CONFLICT (round_id) DO UPDATE SET
          device_id = EXCLUDED.device_id,
          -- Once a round is attached to a real account, never let a later upsert for the same
@@ -2021,8 +2028,9 @@ async function handleLog(req, res) {
          grade_color = COALESCE(EXCLUDED.grade_color, conversation_logs.grade_color),
          grade_text = COALESCE(EXCLUDED.grade_text, conversation_logs.grade_text),
          app_version = EXCLUDED.app_version,
+         client_diag = COALESCE(EXCLUDED.client_diag, conversation_logs.client_diag),
          updated_at = now()`,
-      [roundId, deviceId, userId, objectionKey, objectionName, voice, outcome, repTurns, transcript, gradeColor, gradeText, appVersion]
+      [roundId, deviceId, userId, objectionKey, objectionName, voice, outcome, repTurns, transcript, gradeColor, gradeText, appVersion, clientDiag]
     );
     sendJson(res, 200, { ok: true, stored: true });
   } catch (err) {
