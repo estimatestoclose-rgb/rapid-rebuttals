@@ -890,19 +890,49 @@ function firstFragment(line) {
   const m = /^(.{3,120}?[?.!\u2014]+)\s+(\S[\s\S]*)$/.exec(String(line || '').trim());
   return m ? { head: m[1], rest: m[2] } : null;
 }
-function stripRepeatedLeadIn(line, prevHomeownerLine) {
-  if (!prevHomeownerLine) return line;
+// Compares against EVERY earlier homeowner line this round, not just the last one -- the first
+// version only checked the previous line, so the echo came back every other turn (live: 6 of 12).
+function stripRepeatedLeadIn(line, priorHomeownerLines) {
+  const priors = Array.isArray(priorHomeownerLines) ? priorHomeownerLines : (priorHomeownerLines ? [priorHomeownerLines] : []);
+  if (!priors.length) return line;
   const cur = firstFragment(line);
-  const prev = firstFragment(prevHomeownerLine);
-  if (!cur || !prev) return line;
+  if (!cur) return line;
   const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const a = norm(cur.head);
-  const b = norm(prev.head);
   if (!a || a.split(' ').length < 2) return line; // a one-word "Hm." isn't this pattern -- the opener rule handles those
-  if (a === b || jaccardSimilarity(cur.head, prev.head) >= 0.6) {
-    return cur.rest.replace(/^[a-z]/, (c) => c.toUpperCase());
+  for (const p of priors) {
+    const prev = firstFragment(p);
+    if (!prev) continue;
+    if (a === norm(prev.head) || jaccardSimilarity(cur.head, prev.head) >= 0.6) {
+      return cur.rest.replace(/^[a-z]/, (c) => c.toUpperCase());
+    }
   }
   return line;
+}
+
+// Fix 2c: leaked self-correction with no "LINE:" marker. Found live 2026-12-19 (and never once in
+// the 456 real homeowner lines logged before that day -- so this is new, most likely from the extra
+// rule pressure added that day with thinking off): "...I'd rather not do mornings during the week.
+// Actually that's a problem: I'm going with Wednesday at 6 since it's evenings, so: Wednesday at 6
+// works for me." Only fires on explicit self-correction phrases a homeowner would never naturally say
+// at the door; keeps the model's own final answer after the last one (and after a trailing "so:" style
+// colon, which is how these leaks hand off to the real answer). A plain conversational "Wait,
+// Wednesday is what I said" does not match and is left alone.
+const SELF_CORRECTION_RE = /(actually,? that'?s a problem|wait,? i need to fix (that|this)|i need to fix (that|this)|let me (fix|redo|rephrase) (that|this)|wait,? that'?s (wrong|not right)|i shouldn'?t (originate|propose|bring up|volunteer))/gi;
+function stripSelfCorrection(line) {
+  let last = null;
+  let m;
+  SELF_CORRECTION_RE.lastIndex = 0;
+  while ((m = SELF_CORRECTION_RE.exec(line)) !== null) last = m;
+  if (!last) return line;
+  let after = line.slice(last.index + last[0].length);
+  const colon = after.lastIndexOf(':');
+  if (colon !== -1) after = after.slice(colon + 1);
+  after = after.replace(/^[\s.,:;!?\u2014-]+/, '').trim();
+  let out = after.length >= 2 ? after : line.slice(0, last.index).trim();
+  if (!out) return line;
+  console.log('[reply] stripped leaked self-correction (no LINE: marker)');
+  return out.replace(/^[a-z]/, (c) => c.toUpperCase());
 }
 
 // Fix 3: homeowner-fabrication guard, mechanical version. The existing "don't invent a specific
@@ -1072,7 +1102,8 @@ function postProcessReply(rawText, state) {
     line = stripTrailingThough(line);
     // Lead-in strip runs BEFORE the opener strip: removing a repeated lead-in can expose a new leading
     // "Okay," that the opener rule then needs to catch (caught in local testing before ship).
-    line = stripRepeatedLeadIn(line, prevHomeownerLine);
+    line = stripSelfCorrection(line);
+    line = stripRepeatedLeadIn(line, priorHomeowner.map((m) => m.text));
     line = stripOkayOpener(line, prevHomeownerLine);
 
     const repTextLower = transcript.filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string')
