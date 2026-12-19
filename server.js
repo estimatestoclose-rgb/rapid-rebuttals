@@ -1115,7 +1115,15 @@ function postProcessReply(rawText, state) {
       .filter((m) => m && m.speaker === 'homeowner' && typeof m.text === 'string')
       .map((m) => m.text.toLowerCase());
     if (typeof state.plantedFact === 'string') groundedFactsLower.push(state.plantedFact.toLowerCase());
-    line = groundTradeCategoryWords(line, repTextLower, groundedFactsLower);
+    // First reply of the round only. Every documented fabrication (Erin/gutters, Rock River/gutters)
+    // was her very first reply, and later in a round the persona rules explicitly allow her to name a
+    // bucket when the rep asks a general question ("what's the next project on your list?" ->
+    // "probably the gutters") -- swapping that would break a legitimate answer (found by the QA scanner
+    // against real logged rounds, 2026-12-19). Later-turn trade words are flagged by the scanner for
+    // manual review instead.
+    if (priorHomeowner.length <= 1) {
+      line = groundTradeCategoryWords(line, repTextLower, groundedFactsLower);
+    }
 
     status = maybeBreakStuckLoop(state.objectionKey, line, status, transcript);
 
