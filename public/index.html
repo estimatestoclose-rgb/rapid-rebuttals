@@ -1658,11 +1658,11 @@ const OBJECTIONS = {
     if(!tts) diag.none = (diag.none||0) + 1; else if(!autoSpeak) diag.off = (diag.off||0) + 1;
     if(tts && autoSpeak){
       const voice = (OBJECTIONS[key] && OBJECTIONS[key].voice) || HOMEOWNER_VOICE;
-      speakingKey = key;
       const myToken = ++speakToken; // only the most recent line may switch the mouth off (two lines back to back
       // used to let the first one's completion clear the second one's talking state)
-      if(current === key && screen === 'drill') refreshTalking();
-      tts.speak(text, {voice, diag}).catch(()=>{}).then(()=>{
+      // Mouth starts when sound actually starts: immediately for the phone voice, on 'playing' for natural voices.
+      const onStart = ()=>{ if(speakToken !== myToken) return; speakingKey = key; if(current === key && screen === 'drill') refreshTalking(); };
+      tts.speak(text, {voice, diag, onStart}).catch(()=>{}).then(()=>{
         if(speakingKey === key && speakToken === myToken) speakingKey = null;
         if(current === key && screen === 'drill') refreshTalking();
         maybeAutoStartMic(key);
@@ -4658,6 +4658,7 @@ const OBJECTIONS = {
           const synth = window.speechSynthesis;
           const diag = (opts && opts.diag) || null;
           if(settleCurrent){ const prev = settleCurrent; settleCurrent = null; prev(); }
+          if(opts && opts.onStart) opts.onStart();
           let settled = false, started = false, fallbackTimer = null, retried = false;
           const t0 = Date.now();
           const words = String(text || '').trim().split(/\s+/).length;
@@ -4731,15 +4732,67 @@ const OBJECTIONS = {
     };
   }
 
+  // ---- Natural voices (ElevenLabs through our /api/tts, added 2026-12-19 -- Martin: "yes") ----
+  // Plays the homeowner's line as an MP3 streamed from the server, through ONE reusable <audio> element (unlocked on
+  // the first tap, see below). Her mouth starts when the audio actually starts playing. Any failure -- server voice off,
+  // network error, no audio within 5s, playback refused -- falls back to the phone's own voice for that line, and after
+  // 3 failures in a row the session just uses the phone voice. ?tts=device forces the phone voice (QA checks use it).
+  const TTS_SILENT_MP3 = 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMAAAAAAAAAAAAAAA//NwwAAAAAAAAAAAAEluZm8AAAAPAAAACAAAA/oAR0dHR0dHR0dHR0dHYmJiYmJiYmJiYmJifHx8fHx8fHx8fHx8fJaWlpaWlpaWlpaWlrGxsbGxsbGxsbGxsbHLy8vLy8vLy8vLy8vl5eXl5eXl5eXl5eXl////////////////AAAAAExhdmM2MC4zMQAAAAAAAAAAAAAAACQC1AAAAAAAAAP6yysejgAAAAAAAAAAAAAAAAD/80DEAAAAA0gAAAAATEFNRTMuMTAwVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsRbAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQMSkAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NCxKMAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV//NAxKQAAANIAAAAAFVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80LEowAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVMQU1FMy4xMDBVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVX/80DEpAAAA0gAAAAAVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/zQsSjAAADSAAAAABVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVQ==';
+  const ttsAudio = (typeof Audio !== 'undefined') ? new Audio() : null;
+  if(ttsAudio){ ttsAudio.preload = 'auto'; ttsAudio.setAttribute('playsinline', ''); ttsAudio.setAttribute('webkit-playsinline', ''); }
+  const cloudVoice = { enabled: false, failStreak: 0, forcedDevice: /(?:^|[?&])tts=device(?:&|$)/.test(location.search) };
+  if(ttsAudio && !cloudVoice.forcedDevice){
+    fetch('/api/tts/status', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(j => { cloudVoice.enabled = !!(j && j.enabled); }).catch(()=>{});
+  }
+  function createSpeaker(webTts){
+    let settleCloud = null;
+    function cloudSpeak(text, opts){
+      return new Promise((resolve, reject)=>{
+        const diag = opts && opts.diag;
+        let started = false, settled = false, wd = null;
+        const cleanup = ()=>{ ttsAudio.onplaying = null; ttsAudio.onended = null; ttsAudio.onerror = null; clearTimeout(wd); };
+        const finish = ()=>{ if(settled) return; settled = true; cleanup(); if(settleCloud === finish) settleCloud = null; resolve(); };
+        const fail = (why)=>{ if(settled) return; settled = true; cleanup(); try{ ttsAudio.pause(); }catch(e){} if(settleCloud === finish) settleCloud = null; reject(why); };
+        if(settleCloud){ const prev = settleCloud; settleCloud = null; prev(); }
+        settleCloud = finish;
+        if(diag) diag.ca = (diag.ca||0) + 1;
+        ttsAudio.onplaying = ()=>{ if(!started){ started = true; if(diag) diag.cs = (diag.cs||0) + 1; if(opts && opts.onStart) opts.onStart(); } };
+        ttsAudio.onended = finish;
+        ttsAudio.onerror = ()=>{ if(started) finish(); else fail('audio_error'); };
+        wd = setTimeout(()=>{ if(!started) fail('no_audio'); }, 5000);
+        ttsAudio.src = '/api/tts?v=' + encodeURIComponent((opts && opts.voice) || '') + '&t=' + encodeURIComponent(text);
+        let p; try { p = ttsAudio.play(); } catch(err){ fail('play_threw'); return; }
+        if(p && p.catch) p.catch(err => fail((err && err.name) || 'play_rejected'));
+      });
+    }
+    return {
+      speak(text, opts){
+        const useCloud = ttsAudio && cloudVoice.enabled && !cloudVoice.forcedDevice && cloudVoice.failStreak < 3 && String(text || '').length <= 600;
+        if(!useCloud) return webTts ? webTts.speak(text, opts) : Promise.resolve();
+        return cloudSpeak(text, opts).then(()=>{ cloudVoice.failStreak = 0; }, (why)=>{
+          cloudVoice.failStreak++;
+          const diag = opts && opts.diag;
+          if(diag){ diag.cf = (diag.cf||0) + 1; if(!diag.cerr) diag.cerr = String(why).slice(0, 24); }
+          return webTts ? webTts.speak(text, opts) : undefined; // this line in the phone's voice instead
+        });
+      },
+      stop(){
+        if(settleCloud){ const prev = settleCloud; settleCloud = null; prev(); }
+        if(ttsAudio){ try{ ttsAudio.pause(); }catch(e){} }
+        if(webTts) webTts.stop();
+      }
+    };
+  }
+
   // iOS (and some Android engines) only allow speech after a page has spoken once inside a real tap. Her first
   // line starts a moment after the tap that opened the round, which can be outside that window -- so speak one
   // silent utterance on the very first touch to unlock speech for the session. Harmless everywhere else.
   (function(){
-    if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
     const evs = ['touchend','pointerdown','click','keydown'];
     const unlock = ()=>{
       evs.forEach(ev=>document.removeEventListener(ev, unlock, true));
-      try{ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); }catch(e){}
+      try{ if('speechSynthesis' in window){ const u = new SpeechSynthesisUtterance(' '); u.volume = 0; window.speechSynthesis.speak(u); } }catch(e){}
+      try{ if(ttsAudio && !ttsAudio.src){ ttsAudio.src = TTS_SILENT_MP3; const pp = ttsAudio.play(); if(pp && pp.then) pp.then(()=>{ if(String(ttsAudio.src).indexOf('data:') === 0) ttsAudio.pause(); }).catch(()=>{}); } }catch(e){}
     };
     evs.forEach(ev=>document.addEventListener(ev, unlock, true));
   })();
@@ -4760,7 +4813,29 @@ const OBJECTIONS = {
       const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Test speech';
       btn.style.cssText = 'font:600 16px sans-serif;padding:12px 18px;border-radius:10px;border:0;background:#1c4fc0;color:#fff;margin:6px 0 10px;';
       const out = document.createElement('pre'); out.style.cssText = 'white-space:pre-wrap;margin:0;';
-      box.appendChild(list); box.appendChild(btn); box.appendChild(out); document.body.appendChild(box);
+      const btn2 = document.createElement('button'); btn2.type = 'button'; btn2.textContent = 'Test natural voices';
+      btn2.style.cssText = btn.style.cssText + 'margin-left:8px;background:#16a34a;';
+      box.appendChild(list); box.appendChild(btn); box.appendChild(btn2); box.appendChild(out); document.body.appendChild(box);
+      // Plays one sample line in each homeowner's natural (ElevenLabs) voice through the server, so Martin can hear them
+      // and say which to swap (voices are changeable in Render without a deploy).
+      btn2.addEventListener('click', function(){
+        const samples = [['rounded','Linda'],['glassy','Diane'],['airy','Karen'],['buttery','Frank']];
+        const a = new Audio(); a.setAttribute('playsinline','');
+        out.textContent = 'Natural voices -- one sample each:\n';
+        let i = 0;
+        (function next(){
+          if(i >= samples.length){ out.textContent += 'DONE -- tell Claude which voices to swap, if any.\n'; return; }
+          const pair = samples[i++]; const t0 = Date.now(); let done = false;
+          const fin = function(m){ if(done) return; done = true; out.textContent += '   ' + m + '\n'; setTimeout(next, 500); };
+          out.textContent += pair[1] + ' (' + pair[0] + '):\n';
+          a.onplaying = function(){ out.textContent += '   playing +' + (Date.now()-t0) + 'ms\n'; };
+          a.onended = function(){ fin('ended +' + (Date.now()-t0) + 'ms'); };
+          a.onerror = function(){ fin('ERROR (natural voices off, or the server could not reach ElevenLabs)'); };
+          a.src = '/api/tts?v=' + pair[0] + '&t=' + encodeURIComponent("Hi, I'm " + pair[1] + ". Honestly, I'm not sure I need anything right now.");
+          const pp = a.play(); if(pp && pp.catch) pp.catch(function(e){ fin('play refused: ' + (e && e.name)); });
+          setTimeout(function(){ fin('no audio after 8s'); }, 8000);
+        })();
+      });
       function renderList(){
         if(!('speechSynthesis' in window)){ list.textContent = 'VOICE DEBUG -- window.speechSynthesis is not supported on this browser.'; btn.hidden = true; return; }
         const voices = window.speechSynthesis.getVoices();
@@ -4994,7 +5069,7 @@ const OBJECTIONS = {
     }
     renderVoiceUI();
 
-    tts = createWebTTS();
+    tts = createSpeaker(('speechSynthesis' in window) ? createWebTTS() : null);
     ttsState = 'ready';
     // Some browsers load their voice list asynchronously -- re-render once it's actually populated
     // so voice selection in createWebTTS has real options instead of an empty list on first call.
