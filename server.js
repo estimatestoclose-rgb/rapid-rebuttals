@@ -709,12 +709,29 @@ function buildReplyPromptServer(state) {
     const neverHeardExample = key === 'never_heard_of_you'
       ? '\n\nWorked example for this exact situation, as the last thing to read before you answer: if this is your first reply this round, and the rep\'s line names a company, claims local work, and asks a specific question about your house -- for instance "we are Rock River Roofing and exteriors my name is Marty we\'ve worked a lot in your neighborhood and I couldn\'t help notice walking by that your gutters are clogged have you noticed that" -- the correct SHAPE of response looks like this:\nLINE: Okay, I haven\'t really looked up there, but now that you mention it the gutters might be due for a clean-out. What did you notice exactly?\nSTATUS: SOFTENING\nMOOD: 2\nSTATUS: CLOSED is wrong for a rep line like that one, every time, with no exceptions -- it has everything the persona above says is enough to keep you engaged. Do not end the round there.\n\nIMPORTANT: that example\'s specific words -- the company name "Rock River," the detail "gutters," the reaction word used -- are illustrative only, for THIS worked example\'s own made-up rep line. Found live, 2026-12-19: the model was copying those exact specific words into real replies even when the rep had said something completely different (a different or no company name, a different or no house detail), and even reproduced the literal word "huh" from this example despite the separate hard ban on that word above. Never reuse this example\'s specific nouns or reaction word -- always build your actual reply around whatever the rep ACTUALLY said in the real conversation above (their real company name if any, their real detail if any, or a generic reaction if they gave neither), and always obey the hard bans on "folks" and "huh" above even inside this example\'s pattern.'
       : '';
+    // Added 2026-12-19 (first full QA sweep): in 5 of 9 rounds against a strong rep, the reply ignored
+    // the rep's LATEST line -- two specific times offered three turns running and she repeated her phone
+    // number, re-asked a question the rep had just answered, or switched to a brand-new objection. The
+    // latest rep line only appears inside "Conversation so far," followed by thousands of words of rules,
+    // so it's the easiest thing in the prompt for a no-thinking model to lose. This restates it as the
+    // last thing before the output format, with a short check against it. Zero latency (same single
+    // call, ~150 more tokens on a ~23k-token prompt). Uses only THIS conversation's own text -- no
+    // invented example details (see the example-hygiene rule in the QA SOP).
+    const __msgs = transcripts[key];
+    const __lastRep = (__msgs.length && __msgs[__msgs.length - 1].speaker === 'rep') ? __msgs[__msgs.length - 1].text : '';
+    const __prevHo = __msgs.slice().reverse().find(m => m.speaker === 'homeowner');
+    const latestRepFocus = __lastRep
+      ? '\n\nThe rep\'s latest line, the one your reply must answer directly, was: "' + __lastRep.replace(/"/g, "'") + '"'
+        + '\nBefore you write your reply, check it against that exact line. (1) If it offers specific days or times, react to THOSE exact options: accept one, turn them down and say why, or say what would have to be true first. Never ask what day or time they had in mind, and never skip past the offer as if it wasn\'t made. (2) If it answers a question you asked earlier, treat that question as answered: acknowledge the answer and move on instead of asking it again in other words. (3) If it asks you a direct question, answer it. (4) Do not switch to a different objection or concern you have never raised before just to keep holding out; stay with your real one.'
+        + (__prevHo && __msgs.length > 1 ? ' (5) Your own previous line was: "' + __prevHo.text.replace(/"/g, "'") + '" -- do not repeat it or its sentences word for word; if you already agreed to something, a short confirmation is fine.' : '')
+      : '';
     const __basePrompt = sc.persona
       + '\n\nConversation so far:\n' + convo
       + '\n\nThis is a door-to-door canvassing conversation, not a full sales presentation. The realistic goal is NOT closing a sale on the spot -- it is: ' + sc.resolutionGoal + ' Only mark RESOLVED once that specific goal is actually reached. Showing real signs of opening up without fully reaching it is SOFTENING, not RESOLVED. Per the rules below, any calm, on-topic reply that does not fold still earns SOFTENING even if it does not use the exact technique above or reach that exact goal.'
       + '\n\nField technique a real trainer would teach for this exact objection: ' + sc.technique
       + '\n\n' + rules.join('\n\n')
       + neverHeardExample
+      + latestRepFocus
       + '\n\nRespond in exactly this three-line format, nothing else, no markdown, no reasoning or explanation before or after it:\nLINE: <only the words the homeowner would say out loud, one to three sentences>\nSTATUS: <one word, exactly one of HOLDING, SOFTENING, RESOLVED, or CLOSED>\nMOOD: <a single digit from 1 to 5>';
 
   return __basePrompt + (state.extraInstructions ? state.extraInstructions : '');
@@ -904,6 +921,11 @@ function stripRepeatedLeadIn(line, priorHomeownerLines) {
   const norm = (x) => x.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   const a = norm(cur.head);
   if (!a || a.split(' ').length < 2) return line; // a one-word "Hm." isn't this pattern -- the opener rule handles those
+  // Only the echo pattern this was built for: a short fragment ending in "?" or a dash. Found in the
+  // 2026-12-19 sweep: a broader version cut "Tuesday at 6:30 could work, Dana." (a real agreement that
+  // happened to repeat her previous line's opening) and shipped only the sentence after it.
+  if (!/[?\u2014\u2013-]\s*$/.test(cur.head) || a.split(' ').length > 8) return line;
+  if (/\d|\b(tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|works?|yes|sure)\b/i.test(cur.head)) return line;
   for (const p of priors) {
     const prev = firstFragment(p);
     if (!prev) continue;
