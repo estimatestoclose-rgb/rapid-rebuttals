@@ -780,6 +780,203 @@ function buildGradePromptServer(state) {
     return 'You are an experienced door-to-door canvassing trainer scoring a practice roleplay. The rep\'s job at the door is NOT to close a sale -- it is: ' + sc.resolutionGoal + brushOffNote + productNote + unansweredNote + letterNote + '\n\nThis transcript comes from speech-to-text, so true audible stutters or "um"/"ah" sounds are usually filtered out by the recognizer before they ever become text -- you cannot hear the rep\'s actual voice. Judge filler words and repetition ONLY from what is literally written below, using the automatic counts already pulled out for you. Never claim to detect a vocal quality that cannot be present in text.\n\nAutomatic text scan of the rep\'s own lines this round:\n- Strong filler words (um, uh, erm, hm): ' + a.strongCount + (a.strongList.length? ' -- ' + a.strongList.join(', ') : '') + '\n- Soft filler/hedge phrases (like, you know, I mean, kind of, sort of): ' + a.softCount + (a.softList.length? ' -- ' + a.softList.join(', ') : '') + '\n- Repeated-word patterns (e.g. "the the", "I I"): ' + a.repeatCount + (a.repeatList.length? ' -- ' + a.repeatList.join(', ') : '') + '\n\nThe rep was practicing this door objection: "' + sc.name + '" (opening brush-off: "' + sc.objectionLine + '").\n\nOutcome of this round: ' + outcomeText(key) + '\n\nFull transcript:\n' + convo + '\n\nScore this round RED, YELLOW, or GREEN using all of: how clean the delivery was (the filler/repetition counts above), how confident and direct the rep\'s language was versus hedging ("I think", "maybe", "probably", "I guess"), and how persuasive and complete the rebuttal actually was at addressing this specific objection and moving toward the real goal.\n\nSpecifically recognize sales tie-down language -- phrases like "...right?", "fair enough?", "does that work for you?", "wouldn\'t you agree?", "make sense?" used to lock in a yes -- as a mark of trained, confident closing technique. Credit it as a strength. Never describe a tie-down as pushy, presumptuous, or "speaking for" the other person -- that is exactly what a tie-down is supposed to do, and using one well is a point in the rep\'s favor, not a flaw. The one real nuance from experienced in-home sales trainers: a tie-down lands best once after the actual concern has been addressed, and several stacked back-to-back without addressing anything real can come across as cornering someone -- only mention that if the transcript actually shows that stacked pattern, never as a generic caveat tacked onto a single well-placed tie-down.\n\nBefore you write anything, check four things against the labeled REP:/HOMEOWNER: transcript above: (1) Attribution -- for every specific quote or detail you plan to cite (a detail about the house, a concern, a piece of info), re-confirm which speaker actually said it first. Never credit the rep for "noticing," "picking up on," or "referencing" something the REP themselves is the one who originally brought up -- that credit only applies when the HOMEOWNER raised it and the rep responded to it. (2) Self-consistency -- WHAT WORKED and WHAT TO FIX must never cite the same rep line as both a strength and a mistake. If one specific line has a real mixed read (something about it worked, something about it also backfired), pick whichever side is actually more true of how the round turned out and make that your one take on that line; do not list it as a strength in one section and the key mistake in the other. (3) Don\'t manufacture a strength that isn\'t real -- on a round that ended RED or in a clear loss, do not stretch to praise a minor, incidental thing (politely answering a question, not being rude) just to have something in WHAT WORKED; if nothing the rep did actually helped the outcome, say so plainly and briefly in WHAT WORKED instead of inventing a strength that reads as a reach. (4) Don\'t fault the rep in WHAT TO FIX for failing to do something they already did -- before naming a miss, re-check the rep\'s actual lines in the transcript for whether they already said or did that exact thing (gave the name you\'re about to tell them to give, confirmed the detail you\'re about to tell them to confirm, and so on); if they already did it, that is not a real miss, do not list it.\n\nRespond in exactly this structure, plain text, no markdown symbols:\nOVERALL: <one word, exactly one of RED, YELLOW, or GREEN>\nLETTER: <one letter, exactly one of A, B, C, D, or F, no plus or minus sign>\nFILLER WORDS: <one short sentence on what the text shows, referencing the counts above>\nREPETITION: <one short sentence on what the text shows>\nCONFIDENCE AND DELIVERY: <one short sentence on hedging vs. directness in the rep\'s own words, crediting any tie-downs or assumptive closing language as a strength, not a flaw>\nWHAT WORKED: one or two concrete things, quoting the rep\'s own words\nWHAT TO FIX: one or two concrete misses, quoting the rep\'s own words\nKEY MOMENT: quote the single rep line, word for word, that mattered most to how this round actually turned out. On a win, that is the exact line that caused the shift to softening or fully winning. On a loss or a stall, that is the exact line where the homeowner started slipping away, or the exact point where a real opening was missed and not taken. In one sentence, explain why that specific moment was the turning point, tied to the actual technique at play (a tie-down, a vague ask versus a specific day/time, folding under pressure, repeating a line that already failed, and so on).\n\nDo not include a suggested or rewritten line for the rep anywhere, including in KEY MOMENT -- identify the moment and explain why it mattered, never what should have been said instead. Be direct and specific. Give genuine credit where earned, and be plainly honest where it isn\'t.';
 }
 
+// ============================================================================================
+// Post-processing on the model's raw reply (added 2026-12-19, per Martin, after the "huh"/"Okay"
+// tics and the cant_afford_it stuck-loop proved resistant to a third round of prompt wording).
+// Martin's own call, stated directly: any fix here cannot add latency. Turning thinking on (even
+// gated) was rejected for the same reason thinking was turned off entirely on 2026-12-17 -- it's a
+// genuine per-call cost, and "huh" specifically is common enough (near 100% on never_heard_of_you
+// turn 1, measured live the same day these fixes shipped) that gating thinking on it would mean
+// most of that objection's opening replies pay the tax, not a rare one. A forced-retry call was
+// also considered and rejected for the same reason -- it still means a second full model call on
+// every turn that violates, and "huh" violates almost every time right now.
+//
+// Instead, these are pure text/string operations on the model's own already-generated reply --
+// zero network calls, zero added latency, microseconds of CPU. The tradeoff, stated plainly: these
+// are blunt edits to text that already exists, not a fix to what the model would have said, so the
+// occasional result reads slightly less smooth than if the model had never produced the bad text in
+// the first place. Only ever applied to the real per-round reply (buildPromptFromState with
+// kind !== 'grade'), never to the ~12 small one-word classifier calls elsewhere in the app (those
+// send a plain {prompt}, not {state}, and never reach this code path) and never to the grade
+// writeup. Every step fails open: if parsing the model's three-line format doesn't match what's
+// expected, the original text is returned completely untouched rather than risk mangling it.
+// ============================================================================================
+
+// Fix 1: the "huh" filler tic. A separate HARD BAN rule on this word already exists above (added
+// 2026-12-17) and was re-verified clean 5/5 at the time -- live testing on 2026-12-19 found it had
+// come back, 3/3 reproductions, on a brand-new scenario unrelated to the neverHeardExample few-shot
+// block that was the first suspected cause. Telling the model not to say a word is a request, not
+// an enforcement mechanism; this makes it one. Handles "X, huh --", "X, huh?", "X, huh.", and a
+// leading "Huh, " opener. Capitalizes whatever word ends up at the start of the line afterward,
+// since removing a leading filler can otherwise leave a lowercase word there.
+function stripHuhFiller(line) {
+  let out = line;
+  // ", huh" (with or without a trailing ? or . immediately after) -- the overwhelmingly common
+  // shape found live: "Summit Roofing, huh -- ...", "Rock River, huh? ...". Deliberately does not
+  // also consume trailing whitespace here, so a following " -- " keeps its leading space instead of
+  // ending up glued to the previous word.
+  out = out.replace(/,\s*huh\b/gi, '');
+  // A standalone/leading "huh" not preceded by a comma ("Huh, I didn't expect that.", or "huh" on
+  // its own as a whole reply fragment).
+  out = out.replace(/\bhuh\b[,.]?\s*/gi, '');
+  // Cleanup: no space before leftover punctuation, no doubled punctuation/spaces.
+  out = out.replace(/\s+([?!.,])/g, '$1');
+  out = out.replace(/([?!.,])\1+/g, '$1');
+  out = out.replace(/\s{2,}/g, ' ').trim();
+  // Capitalize the first letter in case removal left a lowercase word leading the sentence.
+  out = out.replace(/^[a-z]/, (c) => c.toUpperCase());
+  return out;
+}
+
+// Fix 2: the "Okay"/"OK" opener tic. Same shape of fix as stripHuhFiller -- a HARD BAN rule already
+// exists (added 2026-12-19) but a prompt-only ban on a filler word is exactly the category that
+// keeps proving unreliable on this app, so this guarantees it the same way.
+function stripOkayOpener(line) {
+  const out = line.replace(/^(okay|ok)[,.]?\s+/i, '');
+  if (out === line) return line; // no leading Okay/OK -- leave untouched
+  return out.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
+// Fix 3: homeowner-fabrication guard, mechanical version. The existing "don't invent a specific
+// house category from a generic mention" HARD RULE (added 2026-12-17) is prompt-only and has now
+// been caught failing twice live (the Erin/gutters bug, and again on 2026-12-19 -- "Rock River"/
+// "gutters" invented from a generic "roofing and window work" opener, and separately "a promotion on
+// windows and doors" invented from "a run of jobs on this street"). This scans the homeowner's new
+// line for a trade-category word that does not appear anywhere in the rep's own transcript lines so
+// far, nor in this round's actual houseScopingFacts/plantedFact (the facts that ARE legitimately
+// hers to bring up) -- and swaps it for a generic stand-in rather than let an invented specific ride
+// through. Deliberately narrow (a fixed word list, not full semantic fabrication detection) to keep
+// this a zero-latency string operation; a miss here just means the existing prompt-only rule is the
+// only backstop, same as before this fix existed.
+// Deliberately excludes words that show up constantly in normal door-to-door speech with no trade
+// meaning at all -- "door" ("you're at my door"), singular "window" ("a window of time"), "fence"
+// ("I'm on the fence about it") -- since swapping those would break ordinary dialogue far more often
+// than it would catch a real fabrication.
+// Also excludes roof/roofing: the documented fabrications were never the roof itself (in the Erin
+// bug, a company NAME containing "roofing" was what triggered an invented "gutters"), while "up on
+// the roof" is a natural, common phrase in an estimate conversation that would misfire constantly.
+const TRADE_CATEGORY_WORDS = ['gutters', 'gutter', 'windows', 'siding', 'deck', 'driveway', 'insulation', 'flooring', 'solar', 'hvac'];
+// groundedFactsLower: ONLY text she's actually allowed to volunteer -- the rep's own lines (passed
+// separately), this round's plantedFact (explicitly meant to be brought up unprompted), and her own
+// earlier lines this round (already-said, already-passed-through-this-guard content). NOT
+// houseScopingFacts: every round rolls background facts for windows AND gutters AND the roof, and
+// the persona rules treat those as reactive-only ("engage with whichever one the rep actually asks
+// about... do not steer toward a different one yourself"). Counting them as grounding would make
+// this guard never fire on exactly the gutters/windows fabrication it exists to catch.
+function groundTradeCategoryWords(line, repTextLower, groundedFactsLower) {
+  let out = line;
+  for (const word of TRADE_CATEGORY_WORDS) {
+    const re = new RegExp('\\b' + word + '\\b', 'i');
+    if (!re.test(out)) continue;
+    // Stem match so the rep saying "gutter" grounds her saying "gutters" (and vice versa).
+    const stem = word.replace(/s$/, '');
+    const mentionedByRep = repTextLower.includes(stem);
+    const inGroundedFacts = groundedFactsLower.some((f) => f.includes(stem));
+    if (mentionedByRep || inGroundedFacts) continue; // legitimately grounded -- leave it alone
+    // Not grounded anywhere -- swap the specific word for a generic stand-in. If it was preceded by
+    // an article/possessive ("the gutters," "my windows," "your roof"), swap the whole phrase for
+    // "that" -- otherwise a bare word swap leaves "the that," caught in local testing before ship.
+    // A bare occurrence with no article in front becomes "it" instead, which reads more naturally
+    // as a standalone pronoun than "that" does mid-sentence. Singular/plural matching on the
+    // replacement isn't attempted; both stand-ins read fine in place of either form.
+    // Plural words get plural stand-ins ("the gutters might be due" -> "those might be due", not
+    // "that might be due"; "my windows are old" -> "those are old", not "that are old").
+    const plural = /s$/.test(word);
+    out = out.replace(new RegExp('\\b(the|your|my|a|an|those|these|our)\\s+' + word + '\\b', 'gi'), plural ? 'those' : 'that');
+    out = out.replace(new RegExp('\\b' + word + '\\b', 'gi'), plural ? 'them' : 'it');
+  }
+  return out;
+}
+
+// Fix 4: the cant_afford_it stuck-loop. Scoped to this one objection for now (the one with direct
+// live evidence and a documented technique to check against), not generalized to every objection --
+// same cautious, evidence-only scoping already used for the "number" ban. Rather than ask the model
+// to notice it's repeating itself (the existing no-repeat rule already asks for exactly this and
+// isn't holding), this computes word-overlap between the new line and the homeowner's own last line
+// directly (cheap, local, no model call) and -- only when the rep has ALREADY done what this
+// objection's technique calls for (acknowledged the concern, offered a specific day/time, and
+// mentioned no-obligation/financing/no-pressure framing) -- forces the status forward instead of
+// leaving the round stuck at HOLDING indefinitely. This is the same pattern already used elsewhere
+// in this app for a code-level status override (the 2026-12-17 fix that downgrades an undeserved
+// CLOSED to HOLDING), just running in the opposite direction.
+const STOPWORDS = new Set(['the','a','an','and','or','but','to','of','in','on','at','is','it','its',"it's",'im',"i'm",'you','your','that','this','my','me','for','with','just','so','be','not','do','does','did','if','as','will','would','could','can','still','really','get','got','out','up','on','about']);
+function contentWords(s) {
+  const words = (String(s).toLowerCase().match(/[a-z']+/g) || []).filter((w) => w.length > 2 && !STOPWORDS.has(w));
+  return new Set(words);
+}
+function jaccardSimilarity(a, b) {
+  const wa = contentWords(a);
+  const wb = contentWords(b);
+  if (!wa.size || !wb.size) return 0;
+  let inter = 0;
+  for (const w of wa) if (wb.has(w)) inter++;
+  const union = wa.size + wb.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+const REP_TIME_OFFER_RE = /\b(today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|morning|afternoon|evening|\d{1,2}(:\d{2})?\s*(am|pm)\b)\b/i;
+const REP_NO_PRESSURE_RE = /\b(free|no obligation|no-obligation|zero obligation|no cost|no pressure|no strings|financing|payment plan)\b/i;
+// A new line that actually commits to something concrete (agrees to a time, confirms a yes) is real
+// forward motion even if it happens to share a lot of vocabulary with her last line (same topic,
+// different outcome) -- never treat that as a stuck loop just because the words overlap.
+const PROGRESS_SIGNAL_RE = /\b(yes|yeah|sure|okay,? that works|that works|sounds good|works for me|let'?s do (it|that)|i'?ll see you|see you (then|at)|i guess (that|it) works)\b/i;
+// Threshold set from real stuck-loop data, not guessed: the three consecutive homeowner lines in
+// the live transcript that originally surfaced this bug (2026-12-19 full sweep) scored 0.18, 0.30,
+// and 0.24 against each other on this same word-overlap measure -- 0.15 catches all three pairs
+// with a small margin, while still requiring real, substantial shared vocabulary (this is content
+// words only, stopwords already excluded, so 0.15 is not a low bar).
+const STUCK_LOOP_SIMILARITY_THRESHOLD = 0.15;
+function maybeBreakCantAffordItLoop(objectionKey, newLine, newStatus, transcript) {
+  if (objectionKey !== 'cant_afford_it' || newStatus !== 'HOLDING') return newStatus;
+  if (PROGRESS_SIGNAL_RE.test(newLine)) return newStatus; // she's actually committing to something -- not stuck
+  const homeownerLines = transcript.filter((m) => m && m.speaker === 'homeowner' && typeof m.text === 'string');
+  if (homeownerLines.length < 2) return newStatus; // need at least 2 prior homeowner lines to call this a loop
+  const lastHomeownerLine = homeownerLines[homeownerLines.length - 1].text;
+  const similarity = jaccardSimilarity(newLine, lastHomeownerLine);
+  if (similarity < STUCK_LOOP_SIMILARITY_THRESHOLD) return newStatus; // not a repeat -- leave status as the model gave it
+  const repText = transcript.filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string').map((m) => m.text).join(' \n ');
+  if (REP_TIME_OFFER_RE.test(repText) && REP_NO_PRESSURE_RE.test(repText)) {
+    console.log('[reply] cant_afford_it stuck-loop guard fired: jaccard=' + similarity.toFixed(2) + ', forcing HOLDING -> SOFTENING');
+    return 'SOFTENING';
+  }
+  return newStatus;
+}
+
+// Parses the model's required three-line format, applies fixes 1-4 to LINE (and fix 4 to STATUS),
+// and reconstructs the same format. Fails open -- any unexpected shape returns the original text
+// completely unchanged rather than risk corrupting a reply the parsing didn't actually understand.
+function postProcessReply(rawText, state) {
+  try {
+    const lineMatch = /LINE:\s*([\s\S]*?)\n\s*STATUS:/i.exec(rawText);
+    const statusMatch = /STATUS:\s*(HOLDING|SOFTENING|RESOLVED|CLOSED)/i.exec(rawText);
+    const moodMatch = /MOOD:\s*(\d)/i.exec(rawText);
+    if (!lineMatch || !statusMatch || !moodMatch) return rawText; // unexpected shape -- don't touch it
+
+    let line = lineMatch[1].trim();
+    let status = statusMatch[1].toUpperCase();
+    const mood = moodMatch[1];
+
+    line = stripHuhFiller(line);
+    line = stripOkayOpener(line);
+
+    const transcript = Array.isArray(state.transcript) ? state.transcript : [];
+    const repTextLower = transcript.filter((m) => m && m.speaker === 'rep' && typeof m.text === 'string')
+      .map((m) => m.text.toLowerCase()).join(' ');
+    // See groundTradeCategoryWords for why houseScopingFacts is deliberately NOT included here.
+    const groundedFactsLower = transcript
+      .filter((m) => m && m.speaker === 'homeowner' && typeof m.text === 'string')
+      .map((m) => m.text.toLowerCase());
+    if (typeof state.plantedFact === 'string') groundedFactsLower.push(state.plantedFact.toLowerCase());
+    line = groundTradeCategoryWords(line, repTextLower, groundedFactsLower);
+
+    status = maybeBreakCantAffordItLoop(state.objectionKey, line, status, transcript);
+
+    return 'LINE: ' + line + '\nSTATUS: ' + status + '\nMOOD: ' + mood;
+  } catch (err) {
+    console.error('[reply] postProcessReply failed, returning raw text unchanged:', err && err.stack ? err.stack : err);
+    return rawText;
+  }
+}
+
 // Basic hygiene on client-supplied round state before it's woven into a prompt -- this endpoint is
 // reachable by any logged-in account, not just through the normal UI flow, so it should degrade to a
 // clear 400 on garbage input rather than let something huge or malformed reach the prompt builders
@@ -988,7 +1185,13 @@ async function handleReply(req, res) {
     + (modelOverride ? ', model_override=' + modelOverride : ''));
 
   try {
-    const text = await callAnthropic(prompt, maxTokens, '[reply]', { model: modelOverride, thinkingEffort });
+    let text = await callAnthropic(prompt, maxTokens, '[reply]', { model: modelOverride, thinkingEffort });
+    // Only the real per-round reply (built from structured state, not a grade writeup and not one of
+    // the small plain-{prompt} classifier calls) goes through postProcessReply -- see the big comment
+    // block above it for why this exists and what it does/doesn't touch.
+    if (parsed && parsed.state && typeof parsed.state === 'object' && parsed.state.kind !== 'grade') {
+      text = postProcessReply(text, parsed.state);
+    }
     sendJson(res, 200, { text });
   } catch (err) {
     if (err && err.upstreamStatus) {
