@@ -1219,8 +1219,8 @@ function stripInventedSpouseCondition(line) {
 // and she answered with her husband's weekday hours and invited the rep over). This cuts the availability
 // clause/sentence mechanically, plus an orphaned "come by then?" right after it. Exempt: spouse_not_home when the
 // rep asked when her spouse / both of them are home (that persona allows his general availability).
-const HO_TIME_RE = /\b(tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekends?|weekdays?|weeknights?)\b|\b(?:at|around|after|before|by|until|till)\s+(?:\d{1,2}(?::\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)\b(?![,.]?\d)(?!\s*(?:years?|yrs|feet|ft|foot|windows|squares|months?|weeks?|days|percent|miles|minutes|grand|thousand|bucks|dollars|hundred)\b)|\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock)|\b(?:mornings?|afternoons?|evenings?|nights)\b/i;
-const HO_AVAIL_RE = /\b(home|free|available|off|work|works|working|better|best|good|fine|open|usually|normally|(?:i'?m|we'?re|he'?s|she'?s|be|usually|normally|mostly) around|come (?:by|out|back|over)|stop by|swing by|drop by|try|catch|back|gets? (?:home|back|off|in)|be (?:here|there|home))\b/i;
+const HO_TIME_RE = /\b(tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekends?|weekdays?|weeknights?)\b|\b(?:at|around|after|before|by|until|till)\s+(?:\d{1,2}(?::\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)\b(?![,.]?\d)(?!\s*(?:years?|yrs|feet|ft|foot|windows|squares|months?|weeks?|days|percent|miles|minutes|grand|thousand|bucks|dollars|hundred)\b)|\b\d{1,2}(?::\d{2})?\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock)|\b(?:mornings?|afternoons?|evenings?|nights)\b|\bafter (?:work|(?:he|she|they|i|we) (?:gets?|get) (?:off|home|back|in))\b/i;
+const HO_AVAIL_RE = /\b(home|free|available|off|work|works|working|better|best|good|fine|open|usually|normally|likely|easier|easiest|prefer|rather|how about|what about|(?:can|could) you (?:do|come|make)|(?:i'?m|we'?re|he'?s|she'?s|be|usually|normally|mostly) around|come (?:by|out|back|over)|stop by|swing by|drop by|try|catch|back|gets? (?:home|back|off|in)|be (?:here|there|home))\b/i;
 // What counts as the REP having named a time, for this rule only. Broader than REP_TIME_OFFER_RE (left alone
 // because the stuck-loop guard depends on it): real reps write "5:00 today", "set you up for 1:00".
 const REP_NAMED_TIME_RE = /\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|weekdays?)\b|(?<!good )\b(mornings?|afternoons?|evenings?)\b|\b(?:at|around|by) (?:\d{1,2}(?::\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon)\b|\b\d{1,2}:\d{2}\b|\b\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.|o'?clock)/i;
@@ -1279,7 +1279,7 @@ function stripVolunteeredTime(line) {
     stripped = true;
     removedPrev = true;
     const clauses = sen.split(/,\s*(?:but|so|and)\s+|,\s*|\s+(?:but|so)\s+|;\s*|\s+--?\s+|\s*\u2014\s*/i);
-    const good = clauses.map((c) => c.trim()).filter((c) => c.split(/\s+/).length >= 3 && !isAvailabilityText(c)
+    const good = clauses.map((c) => c.trim()).filter((c) => c.split(/\s+/).length >= 3 && !isAvailabilityText(c) && !HO_TIME_RE.test(c)
       && !SUBORDINATE_START_RE.test(c) && !ORPHAN_REF_RE.test(c) && !(ORPHAN_THEN_RE.test(c) && VISIT_VERB_RE.test(c)) && !BARE_ACCEPT_RE.test(c) && !isHollowAccept(c));
     if (good.length && good.length < clauses.length) {
       const joined = good.join(', ').replace(/[,;:\s\u2014-]+$/, '').trim();
@@ -1295,10 +1295,28 @@ function stripVolunteeredTime(line) {
   return { line: out.replace(/^[a-z]/, (c) => c.toUpperCase()), stripped: true, emptied: false };
 }
 const NONCOMMITTAL_FALLBACK = {
-  spouse_not_home: "I'd really have to talk to him about it first.",
-  vague_question: "It depends on the day, honestly.",
-  default: "I'm not sure yet, honestly.",
+  spouse_not_home: ["I'd really have to talk to him about it first.", "I'd want to run it by him before we set anything up.", "Let me talk to him first and see what he thinks."],
+  vague_question: ["It depends on the day, honestly.", "It varies, honestly. My schedule's all over the place.", "Hard to say, it changes week to week."],
+  default: ["I'm not sure yet, honestly.", "I'd have to think about that.", "I don't know yet, honestly."],
 };
+// First fallback that isn't a near-repeat of one of her earlier lines (live: the same fallback twice in a row).
+function pickFallback(list, priorLines) {
+  for (const f of list) if (!priorLines.some((p) => jaccardSimilarity(f, p) >= 0.5)) return f;
+  return list[list.length - 1];
+}
+// Live 2026-12-19: she asked the rep's own question back, word for word, mid-line ("...Are you usually around this
+// time of day or did I just get lucky?"). stripEchoedRepQuestion only handles an echo at the very start.
+function stripMidlineEchoedQuestion(line, lastRepLine) {
+  if (!lastRepLine) return line;
+  const sentences = String(line).match(/[^.?!]+[.?!]*/g) || [line];
+  if (sentences.length < 2) return line;
+  const repParts = String(lastRepLine).split(/[.?!\u2014]+/).filter((x) => x.trim().split(/\s+/).length >= 4);
+  const kept = sentences.filter((sen) => !(/\?\s*$/.test(sen) && sen.trim().split(/\s+/).length >= 5
+    && repParts.some((rp) => jaccardSimilarity(sen, rp) >= 0.7)));
+  if (kept.length === sentences.length || !kept.length) return line;
+  console.log('[reply] stripped the rep\'s own question echoed back mid-line');
+  return kept.map((x) => x.trim()).join(' ');
+}
 
 // Curveball rounds (Martin, 2026-12-19): once the rep pencils it in with an easy way to move it, she accepts
 // without restating the spouse condition. Live check found her restating it with a hedge in 1 of 2 rounds.
@@ -1348,6 +1366,7 @@ function postProcessReply(rawText, state) {
     line = stripSelfCorrection(line);
     const lastRepMsg = transcript.slice().reverse().find((m) => m && m.speaker === 'rep' && typeof m.text === 'string');
     line = stripEchoedRepQuestion(line, lastRepMsg ? lastRepMsg.text : '');
+    line = stripMidlineEchoedQuestion(line, lastRepMsg ? lastRepMsg.text : '');
     line = stripRepeatedLeadIn(line, priorHomeowner.map((m) => m.text));
     line = stripOkayOpener(line, prevHomeownerLine);
 
@@ -1375,7 +1394,7 @@ function postProcessReply(rawText, state) {
       const vt = stripVolunteeredTime(line);
       if (vt.stripped) {
         if (vt.emptied) {
-          line = NONCOMMITTAL_FALLBACK[state.objectionKey] || NONCOMMITTAL_FALLBACK[vtWhy] || NONCOMMITTAL_FALLBACK.default;
+          line = pickFallback(NONCOMMITTAL_FALLBACK[state.objectionKey] || NONCOMMITTAL_FALLBACK[vtWhy] || NONCOMMITTAL_FALLBACK.default, priorHomeowner.map((m) => m.text));
           status = (status === 'CLOSED') ? status : 'HOLDING';
         } else {
           line = vt.line;
