@@ -2513,9 +2513,141 @@ async function serveStatic(req, res) {
   });
 }
 
+// ---- Natural voices: ElevenLabs text-to-speech proxy (added 2026-12-19, Martin: "yes" to ElevenLabs Flash) ------
+// The app used to speak with the phone's built-in voice, which varies by device (and gave Frank, the only male persona,
+// a female voice on Martin's phone). GET /api/tts?v=<persona>&t=<text> streams an MP3 of the homeowner's line from
+// ElevenLabs so it plays the same natural voice everywhere. Off until ELEVENLABS_API_KEY is set in Render; the client
+// asks /api/tts/status first and silently keeps using the phone voice when this is off or fails. Logged-in users only,
+// per-user rate limit, text length cap, and an in-memory cache so repeated lines (every objection's fixed opener) are
+// generated once. Model per ElevenLabs' docs (Dec 2026): eleven_flash_v2_5, their lowest-latency model ($0.04/1K chars).
+const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY || '';
+const ELEVENLABS_BASE_URL = (process.env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io').replace(/\/+$/, '');
+const ELEVENLABS_MODEL = process.env.ELEVENLABS_MODEL || 'eleven_flash_v2_5';
+const ELEVENLABS_OUTPUT = process.env.ELEVENLABS_OUTPUT || 'mp3_22050_32'; // small + fast for phones
+// Default voices from ElevenLabs' default library (George is the voice in their own API docs example). Any of these
+// can be swapped without a deploy via ELEVENLABS_VOICE_ROUNDED / _GLASSY / _AIRY / _BUTTERY in Render. The admin
+// endpoint /api/admin/tts-voices lists what the account actually has.
+const TTS_VOICES = {
+  rounded: process.env.ELEVENLABS_VOICE_ROUNDED || 'XrExE9yKIg1WjnnlVkGX', // Linda -- warm, mature female (Matilda)
+  glassy:  process.env.ELEVENLABS_VOICE_GLASSY  || 'cgSgspJ2msm6clMCkdW9', // Diane -- expressive female (Jessica)
+  airy:    process.env.ELEVENLABS_VOICE_AIRY    || 'FGY2WhTYpPnrIDTdsKH5', // Karen -- brighter female (Laura)
+  buttery: process.env.ELEVENLABS_VOICE_BUTTERY || 'pqHfZKP75CvOlQylNhV4', // Frank -- older male (Bill)
+};
+const TTS_MAX_CHARS = 600;
+const TTS_RATE_PER_MINUTE = 30;   // a round is ~8 homeowner lines; this only stops scripted abuse
+const TTS_RATE_PER_HOUR = 400;
+const TTS_CACHE_MAX_ENTRIES = 300;
+const TTS_CACHE_MAX_TEXT = 300;   // only cache short/repeated lines (openers); long replies are one-offs
+const ttsCache = new Map();       // key -> Buffer (insertion-ordered; oldest evicted first)
+const ttsUsage = { day: new Date().toISOString().slice(0, 10), chars: 0, requests: 0, cacheHits: 0, errors: 0 };
+function ttsCountUsage(field, n) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (ttsUsage.day !== today) { console.log('[tts] usage for ' + ttsUsage.day + ': ' + JSON.stringify(ttsUsage)); Object.assign(ttsUsage, { day: today, chars: 0, requests: 0, cacheHits: 0, errors: 0 }); }
+  ttsUsage[field] += n;
+}
+
+function handleTtsStatus(req, res) {
+  sendJson(res, 200, { enabled: !!ELEVENLABS_API_KEY, model: ELEVENLABS_API_KEY ? ELEVENLABS_MODEL : null });
+}
+
+async function handleTts(req, res) {
+  if (!ELEVENLABS_API_KEY) return sendJson(res, 503, { error: 'tts not configured' });
+  const user = await getSessionUser(req);
+  if (!user) return sendJson(res, 401, { error: 'login required' });
+  const wait = checkRateLimit('u' + user.id, 'tts', TTS_RATE_PER_MINUTE, TTS_RATE_PER_HOUR);
+  if (wait !== null) { res.setHeader('Retry-After', String(wait)); return sendJson(res, 429, { error: 'rate limited' }); }
+  const url = new URL(req.url, 'http://localhost');
+  const persona = url.searchParams.get('v') || '';
+  const text = String(url.searchParams.get('t') || '').replace(/\s+/g, ' ').trim();
+  const voiceId = TTS_VOICES[persona];
+  if (!voiceId) return sendJson(res, 400, { error: 'unknown voice' });
+  if (!text) return sendJson(res, 400, { error: 'missing text' });
+  if (text.length > TTS_MAX_CHARS) return sendJson(res, 413, { error: 'text too long' });
+
+  const cacheKey = voiceId + '|' + ELEVENLABS_MODEL + '|' + ELEVENLABS_OUTPUT + '|' + text;
+  const cached = ttsCache.get(cacheKey);
+  if (cached) {
+    ttsCountUsage('cacheHits', 1);
+    ttsCache.delete(cacheKey); ttsCache.set(cacheKey, cached); // refresh recency
+    res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': cached.length, 'Cache-Control': 'no-store', 'X-TTS-Cache': 'hit' });
+    return res.end(cached);
+  }
+
+  const controller = new AbortController();
+  const firstByteTimer = setTimeout(() => controller.abort(), 8000);
+  let upstream;
+  try {
+    upstream = await fetch(ELEVENLABS_BASE_URL + '/v1/text-to-speech/' + encodeURIComponent(voiceId) + '/stream?output_format=' + encodeURIComponent(ELEVENLABS_OUTPUT), {
+      method: 'POST',
+      headers: { 'xi-api-key': ELEVENLABS_API_KEY, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg' },
+      body: JSON.stringify({ text, model_id: ELEVENLABS_MODEL }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(firstByteTimer);
+    ttsCountUsage('errors', 1);
+    console.error('[tts] upstream request failed:', err && err.message ? err.message : err);
+    return sendJson(res, 502, { error: 'tts upstream failed' });
+  }
+  if (!upstream.ok || !upstream.body) {
+    clearTimeout(firstByteTimer);
+    ttsCountUsage('errors', 1);
+    let detail = '';
+    try { detail = (await upstream.text()).slice(0, 300); } catch (e) {}
+    console.error('[tts] upstream HTTP ' + upstream.status + ' for voice ' + persona + ': ' + detail);
+    return sendJson(res, 502, { error: 'tts upstream error', status: upstream.status });
+  }
+  ttsCountUsage('requests', 1);
+  ttsCountUsage('chars', text.length);
+  res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store', 'X-TTS-Cache': 'miss' });
+  const chunks = [];
+  let gotFirst = false, clientGone = false;
+  req.on('close', () => { if (!res.writableEnded) { clientGone = true; try { controller.abort(); } catch (e) {} } });
+  try {
+    for await (const chunk of upstream.body) {
+      if (!gotFirst) { gotFirst = true; clearTimeout(firstByteTimer); }
+      const buf = Buffer.from(chunk);
+      if (text.length <= TTS_CACHE_MAX_TEXT) chunks.push(buf);
+      if (!res.write(buf)) await new Promise((r) => res.once('drain', r));
+    }
+    res.end();
+    if (text.length <= TTS_CACHE_MAX_TEXT && chunks.length) {
+      ttsCache.set(cacheKey, Buffer.concat(chunks));
+      while (ttsCache.size > TTS_CACHE_MAX_ENTRIES) ttsCache.delete(ttsCache.keys().next().value);
+    }
+  } catch (err) {
+    clearTimeout(firstByteTimer);
+    if (!clientGone) { ttsCountUsage('errors', 1); console.error('[tts] stream interrupted:', err && err.message ? err.message : err); }
+    try { res.end(); } catch (e) {}
+  }
+}
+
+// Admin-only: list the voices the ElevenLabs account can use (to pick/tune persona voices without guessing ids).
+async function handleTtsVoices(req, res) {
+  if (!isAuthorizedAdmin(req)) { res.writeHead(404); return res.end('Not found'); }
+  if (!ELEVENLABS_API_KEY) return sendJson(res, 200, { enabled: false });
+  try {
+    const r = await fetch(ELEVENLABS_BASE_URL + '/v1/voices', { headers: { 'xi-api-key': ELEVENLABS_API_KEY } });
+    const body = await r.json().catch(() => ({}));
+    const voices = Array.isArray(body.voices) ? body.voices.map((v) => ({ id: v.voice_id, name: v.name, category: v.category, labels: v.labels })) : body;
+    sendJson(res, r.ok ? 200 : 502, { enabled: true, status: r.status, configured: TTS_VOICES, usageToday: ttsUsage, voices });
+  } catch (err) {
+    sendJson(res, 502, { error: String(err && err.message || err) });
+  }
+}
+
 const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/api/reply') {
     return handleReply(req, res);
+  }
+  if (req.method === 'GET' && req.url === '/api/tts/status') {
+    return handleTtsStatus(req, res);
+  }
+  if (req.method === 'GET' && req.url.startsWith('/api/tts?')) {
+    return handleTts(req, res);
+  }
+  if (req.method === 'GET' && req.url === '/api/admin/tts-voices') {
+    return handleTtsVoices(req, res);
   }
   if (req.method === 'POST' && req.url === '/api/demo-reply') {
     return handleDemoReply(req, res);
